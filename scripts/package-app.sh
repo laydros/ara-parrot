@@ -161,10 +161,17 @@ fi
 # asked for by name), and the identity itself. Getting one of the three wrong
 # produces a bundle that signs, verifies, and is then rejected minutes later by
 # a service — which is why they are set in one place rather than three.
+#
+# The entitlements go on the ad-hoc signature too. `--options runtime` is on
+# either way, and the hardened runtime denies the microphone outright unless
+# the signature carries com.apple.security.device.audio-input:
+# AVCaptureDevice.requestAccess returns false with no prompt and no entry in
+# Privacy & Security, and HAL input delivers zero-filled buffers. A local
+# source build is ad-hoc signed, so without this it dictates silence.
 IDENTITY="${ARA_SIGN_IDENTITY:--}"
-SIGN_EXTRA=()
+SIGN_EXTRA=(--entitlements packaging/Ara.entitlements)
 if [ "$IDENTITY" != "-" ]; then
-    SIGN_EXTRA=(--timestamp --entitlements packaging/Ara.entitlements)
+    SIGN_EXTRA+=(--timestamp)
     echo "→ signing as $IDENTITY"
 fi
 
