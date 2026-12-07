@@ -42,7 +42,12 @@ if [ ! -f "$METALLIB" ]; then
 fi
 
 copied=0
+# .build/debug and .build/release are SwiftPM's symlinks to the live product
+# directory, which the Swift Build backend moved to .build/out/Products/*;
+# the arm64-apple-macosx paths are the native backend's.
 for dir in \
+    .build/debug \
+    .build/release \
     .build/arm64-apple-macosx/debug \
     .build/arm64-apple-macosx/release \
     .build/arm64-apple-macosx/debug/araPackageTests.xctest/Contents/MacOS \
