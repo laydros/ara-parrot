@@ -39,18 +39,17 @@ public struct Config: Codable, Sendable {
     public var model: String?
     public var cloud: CloudConfig?
 
-    /// Core Audio UID of the preferred input device, or `nil` for the system
-    /// default. A UID rather than a name or numeric ID because it is the one
+    /// Core Audio UIDs of the preferred input devices, in priority order. The
+    /// `microphone` key holds either one UID string or an array of them; the
+    /// first one that is connected wins, and an empty list means the system
+    /// default. UIDs rather than names or numeric IDs because a UID is the one
     /// identifier that survives replug and reboot; `MicrophoneStore` resolves
-    /// it against the connected devices and falls back when it is absent.
-    public var microphone: String?
+    /// them against the connected devices and falls back when none is present.
+    /// Blank entries are dropped and a repeated UID keeps its first position.
+    public var microphones: [String] = []
 
-    /// Core Audio UIDs of the preferred input devices, in priority order;
-    /// empty for the system default. Read from the `microphone` key.
-    /// Delegates to the single-UID `microphone` until the list is implemented.
-    public var microphones: [String] {
-        microphone.map { [$0] } ?? []
-    }
+    /// The highest-priority UID, or `nil` for the system default.
+    public var microphone: String? { microphones.first }
 
     /// How transcripts are delivered: `"auto"`, `"type"`, or `"paste"`. Kept
     /// as the raw string and parsed in `StartupResolution.injection`, the
@@ -134,8 +133,8 @@ public struct Config: Codable, Sendable {
     /// contract as `cleanupProblem`: remembered, never rethrown.
     var languageProblem: String?
 
-    /// Set during decoding when `microphone` was present but not a string;
-    /// `load` turns it into the warning. Deferred rather than printed in
+    /// Set during decoding when `microphone` was present but neither a string
+    /// nor an array of strings; `load` turns it into the warning. Deferred rather than printed in
     /// `init(from:)` because the decoder does not know the file path or the
     /// caller's `warn` sink — and unlike every other key, a garbage
     /// `microphone` must not throw: throwing discards the whole file, which
@@ -284,11 +283,12 @@ public struct Config: Codable, Sendable {
         try rewriteOneKey("microphone", to: uid, at: url)
     }
 
-    /// Sets the `microphone` key to a priority list of device UIDs, or removes
-    /// it when the list is empty, with `persistMicrophone`'s guarantees.
-    /// Delegates to the single-UID path until the list is implemented.
+    /// Sets the `microphone` key to a JSON array of device UIDs in priority
+    /// order, or removes the key when the list is empty, with the guarantees
+    /// described on `persistMicrophone`. The list is written as given;
+    /// removing duplicates is the caller's job.
     public static func persistMicrophones(_ uids: [String], at url: URL? = nil) throws {
-        try persistMicrophone(uids.first, at: url)
+        try rewriteOneKey("microphone", to: uids.isEmpty ? nil : uids, at: url)
     }
 
     /// Sets the `cleanup` key in the config file, with `persistMicrophone`'s
@@ -415,8 +415,27 @@ public struct Config: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case engine, timeoutMs, mode, hotkey, model, cloud, microphone, inject, pasteRestoreMs,
+        case engine, timeoutMs, mode, hotkey, model, cloud, microphones = "microphone", inject, pasteRestoreMs,
              cleanup, language, setupCompleted
+    }
+
+    /// The two spellings of the `microphone` key: one UID string, or an array
+    /// of them. Anything else, including an array with a non-string in it,
+    /// throws so `init(from:)` can report it and keep the sibling keys.
+    private struct MicrophoneList: Decodable {
+        let uids: [String]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            let raw: [String]
+            if let one = try? c.decode(String.self) {
+                raw = [one]
+            } else {
+                raw = try c.decode([String].self)
+            }
+            var seen = Set<String>()
+            uids = raw.filter { !$0.isEmpty && seen.insert($0).inserted }
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -434,10 +453,11 @@ public struct Config: Codable, Sendable {
         // it lands on `.done` the moment the compile finishes.
         setupCompleted = try c.decodeIfPresent(Bool.self, forKey: .setupCompleted) ?? false
         do {
-            microphone = try c.decodeIfPresent(String.self, forKey: .microphone)
+            microphones = try c.decodeIfPresent(MicrophoneList.self, forKey: .microphones)?
+                .uids ?? []
         } catch {
             // See `microphoneProblem`: unset, remembered, never rethrown.
-            microphone = nil
+            microphones = []
             microphoneProblem = Config.describe(error)
         }
         do {
