@@ -752,7 +752,7 @@ built-in one.
       speak, yank the cable mid-sentence, keep speaking, release. The
       utterance must **survive on the fallback device** — text appears, the
       daemon stays alive, and the submenu now shows
-      `preferred mic disconnected — using <device>` with **no row checked**
+      `no preferred mic connected — using <device>` with **no row checked**
       (the pick is remembered, not silently rewritten). **Run this several
       times**: the engine's own notification and the device store race, and
       which fires first is nondeterministic. On some runs the pill may flash
