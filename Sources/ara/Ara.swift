@@ -255,7 +255,7 @@ struct Run: ParsableCommand {
         // re-arms nothing, because the next utterance resolves afresh anyway.
         // With no config key and no menu pick the provider yields the system
         // default input — exactly what an unrouted engine would have used.
-        let micStore = MicrophoneStore(preferredUID: config.microphone)
+        let micStore = MicrophoneStore(preferredUIDs: config.microphones)
         capture.deviceProvider = { micStore.effective.device?.id }
         let dumpWav = self.dumpWav
         let echoTranscripts = self.echoTranscripts
@@ -445,7 +445,7 @@ struct Run: ParsableCommand {
         let refreshMicrophoneMenu: @MainActor () -> Void = {
             menuBar.setMicrophoneMenu(MicrophoneMenuModel.compute(
                 devices: micStore.devices,
-                preferredUID: micStore.preferredUID,
+                preferredUIDs: micStore.preferredUIDs,
                 effective: micStore.effective))
         }
         MainActor.assumeIsolated {
@@ -455,9 +455,9 @@ struct Run: ParsableCommand {
                 // repaints the submenu. Persistence is best-effort — a config
                 // file that cannot be rewritten must not undo the pick, so the
                 // failure is one warning line and the choice holds in memory.
-                micStore.setPreferredUID(uid)
+                let list = micStore.pick(uid)
                 do {
-                    try Config.persistMicrophone(uid)
+                    try Config.persistMicrophones(list)
                 } catch {
                     // Our own error explains itself; a foreign one is reduced
                     // to its type name, the same rule `Config.load` follows.
