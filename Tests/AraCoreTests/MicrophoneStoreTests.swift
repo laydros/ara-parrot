@@ -327,6 +327,44 @@ struct MicrophoneStoreTests {
         #expect(store.effective == .systemDefault(Self.builtIn))
     }
 
+    /// The user edits config.json while Ara runs, then picks from the menu.
+    /// The pick must apply to the edited list, or saving it deletes the
+    /// entries they added and undoes the order they set.
+    @Test("a pick onto the list on disk keeps entries hand-added since startup")
+    func pickKeepsEntriesHandAddedSinceStartup() {
+        let home = Self.dev(70, "home", "Home USB Mic")
+        let work = Self.dev(71, "work", "Work Headset")
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, home, work]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["home", "work"])
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        let saved = store.pick("home", onto: ["work", "home", "dock"])
+        #expect(saved == ["home", "work", "dock"])
+        #expect(store.preferredUIDs == saved)
+        #expect(store.effective == .chosen(home))
+        #expect(changes == 1)
+    }
+
+    /// The list on disk can name Core Audio's per-process aggregate (older
+    /// menus listed it); adopting it must drop that entry exactly as startup
+    /// does, or the pick writes it back to disk.
+    @Test("a pick onto the list on disk drops hidden aggregates from it")
+    func pickOntoDropsHiddenAggregates() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti"])
+
+        let saved = store.pick(
+            "uid-airpods",
+            onto: ["CADefaultDeviceAggregate-1234-5", "uid-yeti", "uid-built-in"])
+        #expect(saved == ["uid-airpods", "uid-yeti", "uid-built-in"])
+        #expect(store.preferredUIDs == saved)
+    }
+
     /// With no inputs, `effective` is `.none` before and after, yet the list
     /// changed: without the notification the menu keeps a stale checkmark.
     @Test("picking System default with no inputs still fires onChange")

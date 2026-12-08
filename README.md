@@ -569,9 +569,11 @@ list by removing the `microphone` key. A save of a non-empty list always writes
 an array, even for one UID, and keeps every other key in the file. There is no
 list editor: to reorder or remove an entry, edit `config.json`. A menu pick
 applies from the next utterance (capture reads the route when it starts, and
-again if the active input fails); hand edits to `config.json` are read when the
-daemon starts. An older Ara reads an array as a malformed value, warns once and
-uses the system default.
+again if the active input fails). A menu pick applies to the list currently in
+`config.json`, not the one Ara started with, so hand edits are kept and take
+effect with that pick; otherwise hand edits take effect at the next start. An
+older Ara reads an array as a malformed value, warns once and uses the system
+default.
 Ara never writes the *system's* default input; routing is applied to its own
 audio engine only.
 

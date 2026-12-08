@@ -243,6 +243,29 @@ public struct Config: Codable, Sendable {
         return config
     }
 
+    /// The `microphone` list as the file says it right now, read with the
+    /// same rules as `microphones` (`MicrophoneList`). A menu pick applies to
+    /// this rather than to the list loaded at startup, so entries the user
+    /// added or reordered by hand since then survive the pick's save.
+    ///
+    /// Only the `microphone` key is decoded, so a bad value elsewhere in the
+    /// file does not hide the list. `[]` when the file is missing or the key
+    /// is absent or null; `nil` when the file cannot be read or parsed, is
+    /// not a JSON object, or the key is malformed — the caller then keeps the
+    /// list it already holds, and the pick's save replaces a malformed key.
+    /// Silent: a bad value present at startup was warned about by `load`
+    /// then. Never writes.
+    public static func savedMicrophones(at url: URL? = nil) -> [String]? {
+        let target = url ?? defaultURL
+        let data: Data
+        do {
+            data = try Data(contentsOf: target)
+        } catch {
+            return FileManager.default.fileExists(atPath: target.path) ? nil : []
+        }
+        return try? JSONDecoder().decode(MicrophoneKey.self, from: data).uids
+    }
+
     /// Why a menu pick could not be saved. Thrown rather than warned from
     /// here because only the caller knows what "not saved" costs the user (the
     /// in-memory pick still holds until the daemon exits).
@@ -427,6 +450,18 @@ public struct Config: Codable, Sendable {
             }
             var seen = Set<String>()
             uids = raw.filter { !$0.isEmpty && seen.insert($0).inserted }
+        }
+    }
+
+    /// A config file seen through its `microphone` key alone, for
+    /// `savedMicrophones`. Throws when the top level is not an object or the
+    /// key is malformed; absent or null is an empty list.
+    private struct MicrophoneKey: Decodable {
+        let uids: [String]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            uids = try c.decodeIfPresent(MicrophoneList.self, forKey: .microphones)?.uids ?? []
         }
     }
 
