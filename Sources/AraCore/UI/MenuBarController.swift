@@ -676,8 +676,43 @@ public final class MenuBarController {
     /// image, which macOS tints to match the menu bar itself.
     private func configureButton(recording: Bool) {
         guard let button = statusItem.button else { return }
-        button.image = AraMarkImage.mark(
-            height: 16, tint: recording ? AraMarkImage.recordingInk : nil)
+        button.image = Self.birdImage(tint: recording ? AraMarkImage.recordingInk : nil)
+    }
+
+    // The Lucide bird this fork keeps as its menu bar mark in place of the
+    // upstream `AraMarkImage`. Inlined so the executable needs no resource
+    // bundle.
+    private static let birdSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" \
+    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" \
+    stroke-linecap="round" stroke-linejoin="round">\
+    <path d="M16 7h.01"/>\
+    <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/>\
+    <path d="m20 7 2 .5-2 .5"/>\
+    <path d="M10 18v3"/>\
+    <path d="M14 17.75V21"/>\
+    <path d="M7 18a6 6 0 0 0 3.84-10.61"/>\
+    </svg>
+    """
+
+    /// The bird at 16 points. Without a tint it is a template image, which
+    /// macOS colours to match the menu bar; with one (recording) its strokes
+    /// are painted in that colour.
+    private static func birdImage(tint: NSColor?) -> NSImage? {
+        guard let data = birdSVG.data(using: .utf8),
+              let base = NSImage(data: data)
+        else { return nil }
+        base.size = NSSize(width: 16, height: 16)
+        guard let tint else {
+            base.isTemplate = true
+            return base
+        }
+        return NSImage(size: base.size, flipped: false) { rect in
+            base.draw(in: rect)
+            tint.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
     }
 
     @objc private func quitClicked() {
