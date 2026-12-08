@@ -455,7 +455,12 @@ struct Run: ParsableCommand {
                 // repaints the submenu. Persistence is best-effort — a config
                 // file that cannot be rewritten must not undo the pick, so the
                 // failure is one warning line and the choice holds in memory.
-                let list = micStore.pick(uid)
+                // The pick applies to the list in config.json now, not the one
+                // loaded at startup: editing the file is the only way to
+                // reorder or remove entries, and saving the startup list would
+                // silently undo those edits. When the file says nothing usable
+                // (`nil`), the store's own list is the base.
+                let list = micStore.pick(uid, onto: Config.savedMicrophones())
                 do {
                     try Config.persistMicrophones(list)
                 } catch {

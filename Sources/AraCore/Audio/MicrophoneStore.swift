@@ -150,9 +150,17 @@ public final class MicrophoneStore {
     /// clears the list. A UID `CoreAudioInputs.isListed` rejects leaves the
     /// list as it is. Returns the list as it now stands, for the caller to
     /// persist.
+    ///
+    /// A non-nil `base` replaces the held list before the pick applies — the
+    /// caller passes the list currently in config.json, so hand edits made
+    /// since startup are kept. UIDs `isListed` rejects are dropped from it,
+    /// as the initializer does. Adopting `base` and applying the pick are one
+    /// step under the lock, so no hardware event resolves against the one
+    /// without the other.
     @discardableResult
-    public func pick(_ uid: String?) -> [String] {
-        refresh { list in
+    public func pick(_ uid: String?, onto base: [String]? = nil) -> [String] {
+        refresh { held in
+            let list = base?.filter { CoreAudioInputs.isListed(uid: $0) } ?? held
             guard let uid else { return [] }
             guard CoreAudioInputs.isListed(uid: uid) else { return list }
             return [uid] + list.filter { $0 != uid }

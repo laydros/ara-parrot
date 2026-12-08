@@ -241,6 +241,55 @@ struct ConfigTests {
         #expect(warnings.joined.contains("microphone"))
     }
 
+    // MARK: - savedMicrophones reads the list a menu pick applies to
+
+    /// A menu pick applies to the list on disk, not the one loaded at
+    /// startup; if this read loses entries or reads them differently from
+    /// `load`, the pick saves over the user's hand edits. A typo in another
+    /// key must not hide the list, and reading must never write.
+    @Test("the list on disk reads with load's rules, and the file is left as it was")
+    func savedMicrophonesReadsTheListOnDisk() throws {
+        let array = write(#"{"microphone":["work","","home","dock","work"],"futureKey":1}"#)
+        let before = try Data(contentsOf: array)
+        #expect(Config.savedMicrophones(at: array) == ["work", "home", "dock"])
+        #expect(try Data(contentsOf: array) == before)
+
+        #expect(Config.savedMicrophones(at: write(#"{"microphone":"home"}"#)) == ["home"])
+        #expect(Config.savedMicrophones(
+            at: write(#"{"engine":"clod","microphone":["home"]}"#)) == ["home"])
+        #expect(Config.savedMicrophones(at: write(#"{"engine":"rules"}"#)) == [])
+        #expect(Config.savedMicrophones(at: write(#"{"microphone":null}"#)) == [])
+
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ara-cfg-\(UUID().uuidString).json")
+        #expect(Config.savedMicrophones(at: missing) == [])
+        #expect(!FileManager.default.fileExists(atPath: missing.path))
+    }
+
+    /// `nil` tells the caller the file says nothing usable, so it keeps the
+    /// list it already holds; `[]` there would read as "no preference" and a
+    /// pick would discard the whole list.
+    @Test("an unusable file or microphone value reads as unknown, not as empty",
+          arguments: [
+              #"{"microphone":["a",42]}"#,
+              #"{"microphone":42}"#,
+              "{ not json",
+              "[1,2,3]",
+          ])
+    func savedMicrophonesUnusableIsUnknown(contents: String) throws {
+        let url = write(contents)
+        #expect(Config.savedMicrophones(at: url) == nil)
+        #expect(try String(contentsOf: url, encoding: .utf8) == contents)
+    }
+
+    @Test("a config path that cannot be read reads as unknown, not as empty")
+    func savedMicrophonesUnreadableIsUnknown() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ara-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        #expect(Config.savedMicrophones(at: dir) == nil)
+    }
+
     // MARK: - persistMicrophones rewrites one key and spares the rest
 
     private func json(at url: URL) throws -> [String: Any] {
