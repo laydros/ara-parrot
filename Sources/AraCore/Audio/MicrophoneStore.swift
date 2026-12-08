@@ -58,6 +58,10 @@ public final class MicrophoneStore {
     // MARK: - State
 
     private let lock = NSLock()
+    /// Held for a whole refresh, hardware reads included, so refreshes
+    /// publish in the order they sampled the hardware. Separate from `lock`
+    /// so reads of `devices`/`effective` never wait on Core Audio.
+    private let refreshLock = NSLock()
     private var _devices: [Device]
     private var _effective: Effective
     private var _preferredUIDs: [String]
@@ -114,10 +118,16 @@ public final class MicrophoneStore {
     /// The seam. `startListening` receives the store's refresh and returns the
     /// matching removal, which `deinit` invokes — registration and removal are
     /// forced into pairs by the shape of the parameter.
+    ///
+    /// UIDs that `CoreAudioInputs.isListed` rejects are dropped: older
+    /// versions listed Core Audio's per-process aggregate in the menu, so a
+    /// saved config can name one, and keeping it would make a list that can
+    /// never match look like a preference.
     init(preferredUIDs: [String],
          enumerate: @escaping () -> [Device],
          defaultInputID: @escaping () -> AudioDeviceID?,
          startListening: (@escaping () -> Void) -> (() -> Void)) {
+        let preferredUIDs = preferredUIDs.filter { CoreAudioInputs.isListed(uid: $0) }
         self._preferredUIDs = preferredUIDs
         self.enumerate = enumerate
         self.defaultInputID = defaultInputID
@@ -137,12 +147,14 @@ public final class MicrophoneStore {
     /// Applies a menu pick to the priority list (in memory — persisting it is
     /// the caller's job) and re-resolves immediately. A UID moves to the top,
     /// or is inserted there when absent, leaving no other copy of it; `nil`
-    /// clears the list. Returns the list as it now stands, for the caller to
+    /// clears the list. A UID `CoreAudioInputs.isListed` rejects leaves the
+    /// list as it is. Returns the list as it now stands, for the caller to
     /// persist.
     @discardableResult
     public func pick(_ uid: String?) -> [String] {
         refresh { list in
             guard let uid else { return [] }
+            guard CoreAudioInputs.isListed(uid: uid) else { return list }
             return [uid] + list.filter { $0 != uid }
         }
     }
@@ -172,11 +184,16 @@ public final class MicrophoneStore {
     /// change. The list rewrite happens inside the same locked section as the
     /// resolve and the comparison, so a concurrent hardware event can neither
     /// resolve against a half-applied pick nor swallow the pick's notification.
-    /// The callback runs outside the lock so an observer may read
-    /// `devices`/`effective`/`preferredUIDs` re-entrantly. Returns the list
-    /// the resolve used.
+    /// `refreshLock` spans the hardware reads too, so a refresh that sampled
+    /// the hardware earlier can never publish after one that sampled it later
+    /// — otherwise a pick that read a mic just before it was unplugged could
+    /// overwrite the unplug, and the next utterance would target a device
+    /// that is gone. The callback runs outside both locks so an observer may
+    /// read `devices`/`effective`/`preferredUIDs`, or call `pick`,
+    /// re-entrantly. Returns the list the resolve used.
     @discardableResult
     private func refresh(updatingPreferences update: (([String]) -> [String])? = nil) -> [String] {
+        refreshLock.lock()
         let list = enumerate()
         let defaultID = defaultInputID()
         lock.lock()
@@ -191,6 +208,7 @@ public final class MicrophoneStore {
         let uids = _preferredUIDs
         let callback = _onChange
         lock.unlock()
+        refreshLock.unlock()
         if changed { callback?() }
         return uids
     }

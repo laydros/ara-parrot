@@ -370,6 +370,107 @@ struct MicrophoneStoreTests {
         #expect(MicrophoneStore.Effective.none.device == nil)
     }
 
+    /// Older Ara menus listed Core Audio's per-process aggregate, so a saved
+    /// config can name one. It must not count as a preference: otherwise
+    /// "System default" loses its check, the menu warns about a fallback, and
+    /// the next pick writes the hidden UID back to disk.
+    @Test("a saved hidden-aggregate preference is ignored and never written back")
+    func savedHiddenAggregatePreferenceIsIgnored() {
+        let aggregate = "CADefaultDeviceAggregate-1234-5"
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+
+        let onlyAggregate = hw.store(preferredUIDs: [aggregate])
+        #expect(onlyAggregate.preferredUIDs == [])
+        #expect(onlyAggregate.effective == .systemDefault(Self.builtIn))
+
+        let mixed = hw.store(preferredUIDs: [aggregate, "uid-yeti"])
+        #expect(mixed.pick("uid-airpods") == ["uid-airpods", "uid-yeti"])
+
+        let listed = hw.store(preferredUIDs: ["uid-yeti"])
+        #expect(listed.pick(aggregate) == ["uid-yeti"])
+        #expect(listed.preferredUIDs == ["uid-yeti"])
+    }
+
+    /// Device state shared between the test thread and the threads running
+    /// refreshes. `enumerate` can be armed to stop once, after it has read the
+    /// device list, until the test releases it.
+    private final class GatedHardware: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _devices: [MicrophoneStore.Device] = []
+        private var armed = false
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        var fire: (() -> Void)?
+
+        var devices: [MicrophoneStore.Device] {
+            get { lock.lock(); defer { lock.unlock() }; return _devices }
+            set { lock.lock(); defer { lock.unlock() }; _devices = newValue }
+        }
+
+        func armGate() { lock.lock(); armed = true; lock.unlock() }
+
+        func enumerate() -> [MicrophoneStore.Device] {
+            lock.lock()
+            let snapshot = _devices
+            let stop = armed
+            armed = false
+            lock.unlock()
+            if stop {
+                entered.signal()
+                release.wait()
+            }
+            return snapshot
+        }
+    }
+
+    /// A pick samples the hardware while the mic is still plugged in, then
+    /// stalls; the unplug event arrives meanwhile. Whatever the timing, the
+    /// store must end on the newer sample, or the next utterance targets a
+    /// device that is gone.
+    @Test("a pick's older hardware sample never overwrites a newer unplug")
+    func pickSampleNeverOverwritesNewerUnplug() {
+        let hw = GatedHardware()
+        hw.devices = [Self.builtIn, Self.yeti]
+        let store = MicrophoneStore(
+            preferredUIDs: [],
+            enumerate: { hw.enumerate() },
+            defaultInputID: { Self.builtIn.id },
+            startListening: { refresh in
+                hw.fire = refresh
+                return {}
+            })
+        let fire = hw.fire!
+
+        hw.armGate()
+        let pickDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            store.pick("uid-yeti")
+            pickDone.signal()
+        }
+        hw.entered.wait()
+
+        hw.devices = [Self.builtIn]
+        let unplugDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            fire()
+            unplugDone.signal()
+        }
+        // Give an unserialized unplug refresh time to publish ahead of the
+        // stalled pick. A serialized one waits for the pick instead, which is
+        // the behaviour under test; the timeout only bounds that wait.
+        let unplugFinishedFirst =
+            unplugDone.wait(timeout: .now() + .milliseconds(300)) == .success
+        hw.release.signal()
+        pickDone.wait()
+        if !unplugFinishedFirst { unplugDone.wait() }
+
+        #expect(store.devices == [Self.builtIn])
+        #expect(store.effective == .fallback(Self.builtIn))
+        #expect(store.preferredUIDs == ["uid-yeti"])
+    }
+
     // MARK: - enumeration
 
     /// Core Audio's private per-process default-device aggregate is hidden;
