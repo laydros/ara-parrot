@@ -144,7 +144,7 @@ those before changing a seam.
 | Seam | Type | Isolates |
 |---|---|---|
 | `AudioCapture.Backend` / `MakeBackend` | struct of function values | all of AVFoundation. Tests drive the production `start` / `stop` / `handleConfigurationChange` bodies against a recording fake |
-| `MicrophoneStore.init(enumerate:defaultInputID:startListening:)` | closures | all of Core Audio. `startListening` returns its own removal, so registration and removal are paired by the parameter's shape |
+| `MicrophoneStore.init(preferredUIDs:enumerate:defaultInputID:startListening:)` | closures | all of Core Audio. `startListening` returns its own removal, so registration and removal are paired by the parameter's shape |
 | `MLXFormatter.Generate` / `Load` | closures | the model. Lets the real `format` path — executor routing, prompt construction, error mapping — run on a machine with no 0.9 GB model on disk |
 | `FoundationModelsFormatter.Generate` | closure | Apple Intelligence, which is off on the development machine |
 | `CloudFormatter.Transport` | closure | the network. Refusals arrive as a perfectly successful HTTP 200, so the interesting paths need driving without a key |
@@ -515,8 +515,9 @@ default input, and `Effective` carries *why* a device was resolved
 (`chosen` / `fallback` / `systemDefault` / `none`) so the menu can label a
 stand-in honestly rather than checkmarking a device that is not in use.
 `microphone` is an ordered list of device UIDs: the first one connected is
-`chosen`, and when none is, the system default (or the first input) is a
-`fallback`. A menu pick moves its UID to the front of the list; "System
+`chosen`; with an empty list the system default (or the first input) is
+`systemDefault`; with a non-empty list and none connected that stand-in is
+`fallback`; with no input at all it is `none`. A menu pick moves its UID to the front of the list; "System
 default" empties it. Core Audio's private per-process aggregate
 (`CADefaultDeviceAggregate…`) is filtered out of enumeration.
 

@@ -386,7 +386,7 @@ effect:
 
 | Item | What it does | Applies |
 |---|---|---|
-| **Microphone** | pick an input device, or **System default**; saved to `microphone`. Shows `no preferred mic connected — using <device>` or `no microphone connected` when either is true | next utterance |
+| **Microphone** | pick an input device, or **System default**; saved to `microphone` (a pick moves it to the front of the list; **System default** removes the key). Shows `no preferred mic connected — using <device>` or `no microphone connected` when either is true | next utterance |
 | **Cleanup** | editing intensity `none`/`light`/`medium`/`high`; saved to `cleanup` | on restart |
 | **Language** | **Automatic**, or tick the languages you dictate in; saved to `language`. Ticking one language pins it — one decoder pass, nothing to misdetect. Ticking two or more monitors that set. On an English-only model every row is dead and the caption says which models are not | next utterance |
 | **Mode** | **Auto (per app)** or a pinned mode; deliberately *never* saved — it is a session override, and the `mode` key stays your startup default | next utterance |
@@ -403,10 +403,9 @@ effect:
 
 Every submenu whose pick is not immediate states its timing in a caption
 underneath, so the menu never claims a restart-bound pick changed the running
-session. Microphone and Mode need no caption, because they apply at once.
-Language has one anyway — it is the only submenu that both applies to the next
-utterance *and* persists, and a caption that said "on restart" alongside the
-Model and Engine ones would be a lie in the other direction.
+session. Microphone and Mode need no caption: a Microphone pick applies from the
+next utterance and Mode applies at once. Language has one anyway, because a
+caption that said "on restart" alongside the Model and Engine ones would be a lie in the other direction.
 
 A pick that could not be saved — an unwritable config file, or one whose top
 level is not a JSON object — keeps the old checkmark and warns on stderr. The
@@ -477,7 +476,7 @@ is the normal case and says nothing.
 | `inject` | `"auto"`, `"type"`, `"paste"` | `"auto"` | how transcripts are delivered | warns, uses `auto`; a non-string discards the whole file |
 | `pasteRestoreMs` | int | `300` | how long the target app gets to service the ⌘V before your pasteboard is restored | clamped to 50–5000 with a warning; a non-int discards the whole file |
 | `timeoutMs` | int | `2500` | deadline **per formatter**, not a total budget — under `cloud` a hung cloud then a hung MLX costs two of these before the rules floor runs | clamped up to 50 with a warning; a non-int discards the whole file |
-| `microphone` | a Core Audio device UID, or a list of them in priority order | absent — follow the system default | the input devices to prefer; the first one connected is used. The menu writes this as a list; a single string is also accepted. Blank entries are dropped and a repeated UID keeps its first position | anything else warns once, uses the default input; the rest of the file survives |
+| `microphone` | a Core Audio device UID, or a list of them in priority order | absent — follow the system default | the input devices to prefer; the first one connected is used. The menu writes this as a list; a single string is also accepted. Empty strings are dropped and a repeated UID keeps its first position; `null` means unset, without a warning | anything else warns once, uses the default input; the rest of the file survives |
 | `language` | `"auto"`, one code (`"pl"`), or a list (`["en","pl"]` or `"en,pl"`) | `"auto"` | which language(s) dictation is transcribed in — see [Languages](#languages) | warns, naming the bad code, and detects automatically; the rest of the file survives |
 | `cloud` | object | absent — no cloud formatter is built at all | `provider` (default `"anthropic"`), `model` (default `"claude-opus-5"`), `keychainAccount` (default `"ara-cloud"`). A `provider` other than `anthropic` disables the formatter rather than sending that vendor's key here | a wrongly-typed sub-key discards the whole file |
 
@@ -566,21 +565,28 @@ Ara records from the first listed device that is connected. Plugging in a
 higher-priority device switches to it from the next utterance; unplugging it
 falls to the next connected one. Picking a device in the menu moves it to the
 front of the list (or inserts it there), and **System default** clears the
-list. The menu always writes a JSON array and touches only that key. There is
-no list editor: to reorder or remove an entry, edit `config.json`. An older Ara
-reads an array as a malformed value, warns once and uses the system default.
+list by removing the `microphone` key. A save of a non-empty list always writes
+an array, even for one UID, and keeps every other key in the file. There is no
+list editor: to reorder or remove an entry, edit `config.json`. A menu pick
+applies from the next utterance (capture reads the route when it starts, and
+again if the active input fails); hand edits to `config.json` are read when the
+daemon starts. An older Ara reads an array as a malformed value, warns once and
+uses the system default.
 Ara never writes the *system's* default input; routing is applied to its own
 audio engine only.
 
 If no listed mic is connected, Ara falls back — to the system default input, or
 to the first available input when the default is not usable — until one
 returns. The submenu's state line reads `no preferred mic connected — using
-<device>`. The checkmark sits on the device actually recording when it came
+<device>` when the list is non-empty, no listed mic is connected and some other
+input is available; with no input at all it reads `no microphone connected`. The checkmark sits on the device actually recording when it came
 from the list, on **System default** when the list is empty, and on nothing
 when no listed device is connected: your list is remembered, not silently
-rewritten. Core Audio's private per-process aggregate device (its UID starts
-with `CADefaultDeviceAggregate`) is hidden from the menu and never used;
-aggregates you create in Audio MIDI Setup still appear.
+rewritten. An empty list always checks **System default**. Core Audio's private
+per-process aggregate device (its UID starts with `CADefaultDeviceAggregate`) is
+hidden from the menu and never used; a saved one (an older Ara's menu could save
+it) is ignored at startup and dropped from the file on the next menu save.
+Aggregates you create in Audio MIDI Setup still appear.
 
 A mic that dies mid-dictation does not lose the utterance: recording rebuilds
 onto whatever input remains and continues into the same buffer. When nothing
