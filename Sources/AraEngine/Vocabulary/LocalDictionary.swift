@@ -265,7 +265,7 @@ public struct LocalDictionary: Sendable, Equatable {
     /// microphone one in `Run`), and only the caller knows that a failed save
     /// still applies in memory this session.
     ///
-    /// Atomic, like `Config.persistMicrophone`: a crash mid-write must not
+    /// Atomic, like `Config.persistMicrophones`: a crash mid-write must not
     /// leave a truncated file for the next utterance's `load` to warn about.
     public func write(to url: URL) throws {
         try FileManager.default.createDirectory(

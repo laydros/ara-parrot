@@ -15,15 +15,17 @@ public struct MicrophoneMenuModel: Equatable, Sendable {
 
     /// An informational line above the picker, or `nil` when the picker speaks
     /// for itself. Present exactly when the checked row — if any — would
-    /// misdescribe what is recording: the preferred device is disconnected and
-    /// a stand-in is in use, or there is nothing to record from at all.
+    /// misdescribe what is recording: no listed device is connected and a
+    /// stand-in is in use, or there is nothing to record from at all.
     public let status: String?
     public let items: [Item]
 
-    /// The check marks the *pick*, not the wire: it sits on the device the
-    /// user chose (or on "System default" when they chose nothing), even while
-    /// a fallback is standing in — the status line reports the stand-in. A
-    /// disconnected pick therefore checks no row at all, which is the truth.
+    /// The check marks the device recording *because the list chose it*: a
+    /// device row is checked when `effective` is `.chosen` with that device,
+    /// and "System default" when the list is empty. When the list is
+    /// non-empty but none of its devices is connected, no row is checked —
+    /// the stand-in was not picked and neither was "System default" — and the
+    /// status line names the stand-in.
     ///
     /// "System default" deliberately claims nothing about *which* device that
     /// is: when no default input exists the store follows the first available
@@ -31,42 +33,31 @@ public struct MicrophoneMenuModel: Equatable, Sendable {
     /// the two apart.
     public static func compute(
         devices: [MicrophoneStore.Device],
-        preferredUID: String?,
+        preferredUIDs: [String],
         effective: MicrophoneStore.Effective
     ) -> MicrophoneMenuModel {
         var items = [Item(
             title: "System default",
             uid: nil,
-            checked: preferredUID == nil,
+            checked: preferredUIDs.isEmpty,
             enabled: true)]
         for device in devices {
             items.append(Item(
                 title: device.name,
                 uid: device.uid,
-                checked: device.uid == preferredUID,
+                checked: effective == .chosen(device),
                 enabled: true))
         }
 
         let status: String?
         switch effective {
         case .fallback(let standIn):
-            status = "preferred mic disconnected — using \(standIn.name)"
+            status = "no preferred mic connected — using \(standIn.name)"
         case .none:
             status = "no microphone connected"
         case .chosen, .systemDefault:
             status = nil
         }
         return MicrophoneMenuModel(status: status, items: items)
-    }
-
-    /// The menu for a priority list of preferred UIDs. Delegates to the
-    /// single-UID rule with the list's first entry until the list is
-    /// implemented.
-    public static func compute(
-        devices: [MicrophoneStore.Device],
-        preferredUIDs: [String],
-        effective: MicrophoneStore.Effective
-    ) -> MicrophoneMenuModel {
-        compute(devices: devices, preferredUID: preferredUIDs.first, effective: effective)
     }
 }

@@ -21,7 +21,7 @@ import Testing
     func routedLiveCaptureDeliversFrames() async throws {
         guard ProcessInfo.processInfo.environment["ARA_AUDIO_HW"] == "1" else { return }
 
-        let store = MicrophoneStore(preferredUID: nil)
+        let store = MicrophoneStore(preferredUIDs: [])
         guard let device = store.effective.device else {
             Issue.record("no input device connected; cannot run hardware check")
             return
@@ -79,7 +79,7 @@ import Testing
     func reusedEngineDeliversOnSecondRecording() async throws {
         guard ProcessInfo.processInfo.environment["ARA_AUDIO_HW"] == "1" else { return }
 
-        let store = MicrophoneStore(preferredUID: nil)
+        let store = MicrophoneStore(preferredUIDs: [])
         guard store.effective.device != nil else {
             Issue.record("no input device connected; cannot run hardware check")
             return

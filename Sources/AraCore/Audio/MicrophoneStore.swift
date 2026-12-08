@@ -2,15 +2,15 @@ import CoreAudio
 import Foundation
 
 /// Tracks the connected audio *input* devices and resolves which one ara
-/// should record from, given an optional preferred device UID.
+/// should record from, given a priority list of preferred device UIDs.
 ///
 /// The store never touches the system default input — routing is per-engine,
 /// applied by `AudioCapture` via the input unit's current-device property. It
 /// is event-driven: Core Audio property listeners for the device list and the
 /// default input feed one `refresh` path, and `onChange` fires only when the
-/// list or the resolved result actually changed, so a burst of hardware
-/// notifications (a USB hub replug fires several) collapses into the changes
-/// that matter.
+/// device list, the preference list, or the resolved result actually changed,
+/// so a burst of hardware notifications (a USB hub replug fires several)
+/// collapses into the changes that matter.
 ///
 /// All Core Audio access lives behind three injected function values —
 /// `enumerate`, `defaultInputID`, `startListening` — so every rule in here is
@@ -18,7 +18,7 @@ import Foundation
 /// demand. The public initializer wires the real hardware.
 public final class MicrophoneStore {
     /// One connected input device. `uid` is the identifier that survives
-    /// replug and reboot and is what `Config.microphone` stores; `id` is the
+    /// replug and reboot and is what `Config.microphones` stores; `id` is the
     /// transient handle `AudioCapture` routes with; `name` is for the menu.
     public struct Device: Equatable, Sendable {
         public let id: AudioDeviceID
@@ -36,10 +36,10 @@ public final class MicrophoneStore {
     /// can label the state honestly rather than showing a checkmark on a
     /// device that is not actually in use.
     public enum Effective: Equatable, Sendable {
-        /// The user's preferred device, present and selected.
+        /// The highest-priority listed device that is connected.
         case chosen(Device)
-        /// The user has a preference but it is disconnected; this device is
-        /// standing in until it returns.
+        /// The user listed devices but none is connected; this device is
+        /// standing in until one returns.
         case fallback(Device)
         /// No preference; following the system default (or, when the default
         /// is not an input, the first available input).
@@ -60,7 +60,7 @@ public final class MicrophoneStore {
     private let lock = NSLock()
     private var _devices: [Device]
     private var _effective: Effective
-    private var _preferredUID: String?
+    private var _preferredUIDs: [String]
     private var _onChange: (() -> Void)?
 
     private let enumerate: () -> [Device]
@@ -81,26 +81,20 @@ public final class MicrophoneStore {
         return _effective
     }
 
-    /// The user's current preference, `nil` for "follow the system default".
-    /// Distinct from `effective`: the menu places its check on the *pick*, and
-    /// `effective` cannot recover the pick once the picked device unplugs.
-    public var preferredUID: String? {
+    /// The user's preferred devices in priority order, empty for "follow the
+    /// system default". Distinct from `effective`: with no input connected,
+    /// an empty and a non-empty list both resolve to `.none`, and the menu's
+    /// "System default" check depends on which it is.
+    public var preferredUIDs: [String] {
         lock.lock()
         defer { lock.unlock() }
-        return _preferredUID
+        return _preferredUIDs
     }
 
-    /// The user's preferred devices in priority order, empty for "follow the
-    /// system default". Delegates to `preferredUID` until the list is
-    /// implemented.
-    public var preferredUIDs: [String] {
-        preferredUID.map { [$0] } ?? []
-    }
-
-    /// Fired after the device list or the resolved device changed — never for
-    /// an event that changed neither. Invoked on an arbitrary queue (the
-    /// listener's queue for hardware events, the caller's thread for
-    /// `setPreferredUID`); hop to main before touching UI.
+    /// Fired after the device list, the preference list, or the resolved
+    /// device changed — never for an event that changed none of them. Invoked
+    /// on an arbitrary queue (the listener's queue for hardware events, the
+    /// caller's thread for `pick`); hop to main before touching UI.
     public var onChange: (() -> Void)? {
         get { lock.lock(); defer { lock.unlock() }; return _onChange }
         set { lock.lock(); defer { lock.unlock() }; _onChange = newValue }
@@ -108,10 +102,10 @@ public final class MicrophoneStore {
 
     // MARK: - Lifecycle
 
-    /// Watches the real hardware. `preferredUID` is `Config.microphone`.
-    public convenience init(preferredUID: String? = nil) {
+    /// Watches the real hardware. `preferredUIDs` is `Config.microphones`.
+    public convenience init(preferredUIDs: [String] = []) {
         self.init(
-            preferredUID: preferredUID,
+            preferredUIDs: preferredUIDs,
             enumerate: CoreAudioInputs.devices,
             defaultInputID: CoreAudioInputs.defaultInputID,
             startListening: CoreAudioInputs.listen)
@@ -120,37 +114,18 @@ public final class MicrophoneStore {
     /// The seam. `startListening` receives the store's refresh and returns the
     /// matching removal, which `deinit` invokes — registration and removal are
     /// forced into pairs by the shape of the parameter.
-    init(preferredUID: String?,
+    init(preferredUIDs: [String],
          enumerate: @escaping () -> [Device],
          defaultInputID: @escaping () -> AudioDeviceID?,
          startListening: (@escaping () -> Void) -> (() -> Void)) {
-        self._preferredUID = preferredUID
+        self._preferredUIDs = preferredUIDs
         self.enumerate = enumerate
         self.defaultInputID = defaultInputID
         let list = enumerate()
         _devices = list
         _effective = Self.resolve(
-            preferredUID: preferredUID, devices: list, systemDefaultID: defaultInputID())
+            preferredUIDs: preferredUIDs, devices: list, systemDefaultID: defaultInputID())
         stopListening = startListening { [weak self] in self?.refresh() }
-    }
-
-    /// Watches the real hardware. `preferredUIDs` is `Config.microphones`.
-    /// Delegates to the single-UID initializer with the list's first entry
-    /// until the list is implemented.
-    public convenience init(preferredUIDs: [String]) {
-        self.init(preferredUID: preferredUIDs.first)
-    }
-
-    /// The seam, taking a priority list. Delegates to the single-UID seam with
-    /// the list's first entry until the list is implemented.
-    convenience init(preferredUIDs: [String],
-                     enumerate: @escaping () -> [Device],
-                     defaultInputID: @escaping () -> AudioDeviceID?,
-                     startListening: (@escaping () -> Void) -> (() -> Void)) {
-        self.init(preferredUID: preferredUIDs.first,
-                  enumerate: enumerate,
-                  defaultInputID: defaultInputID,
-                  startListening: startListening)
     }
 
     deinit {
@@ -159,67 +134,65 @@ public final class MicrophoneStore {
 
     // MARK: - Behaviour
 
-    /// Records the preference (in memory — persisting it is the caller's job)
-    /// and re-resolves immediately.
-    public func setPreferredUID(_ uid: String?) {
-        lock.lock()
-        _preferredUID = uid
-        lock.unlock()
-        refresh()
-    }
-
-    /// Applies a menu pick to the priority list and re-resolves, firing
-    /// `onChange` on a change; `nil` clears the list. Returns the new list for
-    /// the caller to persist. Delegates to `setPreferredUID` until the list is
-    /// implemented.
+    /// Applies a menu pick to the priority list (in memory — persisting it is
+    /// the caller's job) and re-resolves immediately. A UID moves to the top,
+    /// or is inserted there when absent, leaving no other copy of it; `nil`
+    /// clears the list. Returns the list as it now stands, for the caller to
+    /// persist.
     @discardableResult
     public func pick(_ uid: String?) -> [String] {
-        setPreferredUID(uid)
-        return uid.map { [$0] } ?? []
+        refresh { list in
+            guard let uid else { return [] }
+            return [uid] + list.filter { $0 != uid }
+        }
     }
 
-    /// The resolution rule for a priority list. Delegates to the single-UID
-    /// rule with the list's first entry until the list is implemented.
+    /// The pure resolution rule: the first listed UID that is connected →
+    /// system default if it is an input → first available input → none. No
+    /// Core Audio in sight, so every branch is unit-testable. A listed UID
+    /// that is not enumerated (unplugged, or hidden by
+    /// `CoreAudioInputs.isListed`) never matches.
     static func resolve(
         preferredUIDs: [String],
         devices: [Device],
         systemDefaultID: AudioDeviceID?
     ) -> Effective {
-        resolve(preferredUID: preferredUIDs.first, devices: devices,
-                systemDefaultID: systemDefaultID)
-    }
-
-    /// The pure resolution rule: preferred UID if connected → system default
-    /// if it is an input → first available input → none. No Core Audio in
-    /// sight, so every branch is unit-testable.
-    static func resolve(
-        preferredUID: String?,
-        devices: [Device],
-        systemDefaultID: AudioDeviceID?
-    ) -> Effective {
-        if let preferredUID, let match = devices.first(where: { $0.uid == preferredUID }) {
-            return .chosen(match)
+        for uid in preferredUIDs {
+            if let match = devices.first(where: { $0.uid == uid }) {
+                return .chosen(match)
+            }
         }
         let candidate = devices.first(where: { $0.id == systemDefaultID }) ?? devices.first
         guard let candidate else { return .none }
-        return preferredUID == nil ? .systemDefault(candidate) : .fallback(candidate)
+        return preferredUIDs.isEmpty ? .systemDefault(candidate) : .fallback(candidate)
     }
 
-    /// The single path every event funnels through: re-enumerate, re-resolve,
-    /// and notify only on an actual change. The callback runs outside the lock
-    /// so an observer may read `devices`/`effective` re-entrantly.
-    private func refresh() {
+    /// The single path every event funnels through: re-enumerate, optionally
+    /// rewrite the preference list, re-resolve, and notify only on an actual
+    /// change. The list rewrite happens inside the same locked section as the
+    /// resolve and the comparison, so a concurrent hardware event can neither
+    /// resolve against a half-applied pick nor swallow the pick's notification.
+    /// The callback runs outside the lock so an observer may read
+    /// `devices`/`effective`/`preferredUIDs` re-entrantly. Returns the list
+    /// the resolve used.
+    @discardableResult
+    private func refresh(updatingPreferences update: (([String]) -> [String])? = nil) -> [String] {
         let list = enumerate()
         let defaultID = defaultInputID()
         lock.lock()
+        let previousUIDs = _preferredUIDs
+        if let update { _preferredUIDs = update(previousUIDs) }
         let resolved = Self.resolve(
-            preferredUID: _preferredUID, devices: list, systemDefaultID: defaultID)
+            preferredUIDs: _preferredUIDs, devices: list, systemDefaultID: defaultID)
         let changed = list != _devices || resolved != _effective
+            || _preferredUIDs != previousUIDs
         _devices = list
         _effective = resolved
+        let uids = _preferredUIDs
         let callback = _onChange
         lock.unlock()
         if changed { callback?() }
+        return uids
     }
 }
 
@@ -241,10 +214,11 @@ enum CoreAudioInputs {
             mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// Every device with at least one input stream, as itself — aggregate and
-    /// virtual devices included, no filtering cleverness. A device whose UID
-    /// cannot be read is skipped: without a UID it cannot be preferred, and it
-    /// is not routable by anything `Config.microphone` could hold.
+    /// Every device with at least one input stream, as itself — virtual
+    /// devices and user-made aggregates (Audio MIDI Setup) included. Two kinds
+    /// are skipped. A device whose UID cannot be read: without a UID it cannot
+    /// be preferred, and it is not routable by anything `Config.microphones`
+    /// could hold. And a device `isListed` rejects.
     static func devices() -> [MicrophoneStore.Device] {
         var addr = address(kAudioHardwarePropertyDevices)
         var size: UInt32 = 0
@@ -257,17 +231,24 @@ enum CoreAudioInputs {
 
         return ids.compactMap { id in
             guard inputChannelCount(of: id) > 0,
-                  let uid = stringProperty(of: id, selector: kAudioDevicePropertyDeviceUID)
+                  let uid = stringProperty(of: id, selector: kAudioDevicePropertyDeviceUID),
+                  isListed(uid: uid)
             else { return nil }
             let name = stringProperty(of: id, selector: kAudioObjectPropertyName) ?? uid
             return MicrophoneStore.Device(id: id, uid: uid, name: name)
         }
     }
 
-    /// Whether a device with this UID belongs in the device list. Always true
-    /// until the aggregate filter is implemented.
+    /// Whether a device with this UID belongs in the device list. False only
+    /// for `CADefaultDeviceAggregate-<pid>-<n>`, the private aggregate Core
+    /// Audio creates for a process's default-device I/O: it is not a
+    /// microphone anyone means to pick, and it is created and destroyed with
+    /// its process, so no config could usefully name it. Keeping it out of
+    /// the list also keeps it out of the menu and out of `resolve`. The test
+    /// is the UID prefix rather than the device type, because aggregates the
+    /// user built are real choices and stay listed.
     static func isListed(uid: String) -> Bool {
-        true
+        !uid.hasPrefix("CADefaultDeviceAggregate")
     }
 
     /// The system default input, or nil when there is none. Read-only: ara

@@ -48,9 +48,6 @@ public struct Config: Codable, Sendable {
     /// Blank entries are dropped and a repeated UID keeps its first position.
     public var microphones: [String] = []
 
-    /// The highest-priority UID, or `nil` for the system default.
-    public var microphone: String? { microphones.first }
-
     /// How transcripts are delivered: `"auto"`, `"type"`, or `"paste"`. Kept
     /// as the raw string and parsed in `StartupResolution.injection`, the
     /// same lenient shape as `hotkey`: a typo here warns and falls back to
@@ -262,8 +259,9 @@ public struct Config: Codable, Sendable {
         }
     }
 
-    /// Sets or removes the `microphone` key in the config file, touching
-    /// nothing else — *including keys this version of ara does not know
+    /// Sets the `microphone` key to a JSON array of device UIDs in priority
+    /// order, or removes the key when the list is empty, touching nothing
+    /// else — *including keys this version of ara does not know
     /// about*. The file is read back as generic JSON, one key is changed, and
     /// the object is rewritten; decoding through `Config` and re-encoding
     /// would silently drop every field the struct has never heard of, which
@@ -279,19 +277,14 @@ public struct Config: Codable, Sendable {
     /// JSON guarantees keys and values, not bytes: rewriting normalizes
     /// formatting and key order. Comments could not survive, but comments
     /// were never valid in this file to begin with.
-    public static func persistMicrophone(_ uid: String?, at url: URL? = nil) throws {
-        try rewriteOneKey("microphone", to: uid, at: url)
-    }
-
-    /// Sets the `microphone` key to a JSON array of device UIDs in priority
-    /// order, or removes the key when the list is empty, with the guarantees
-    /// described on `persistMicrophone`. The list is written as given;
-    /// removing duplicates is the caller's job.
+    ///
+    /// The list is written as given; removing duplicates is the caller's job.
+    /// An array even for one entry, so the key has one written shape.
     public static func persistMicrophones(_ uids: [String], at url: URL? = nil) throws {
         try rewriteOneKey("microphone", to: uids.isEmpty ? nil : uids, at: url)
     }
 
-    /// Sets the `cleanup` key in the config file, with `persistMicrophone`'s
+    /// Sets the `cleanup` key in the config file, with `persistMicrophones`'
     /// guarantees — every other key survives, a file that cannot be parsed is
     /// left byte-for-byte untouched — because it is the same rewrite. The
     /// caller (the Cleanup submenu) owns telling the user a saved pick still
@@ -343,8 +336,7 @@ public struct Config: Codable, Sendable {
     ///
     /// A single monitored language is written as a plain string (`"pl"`) and
     /// a set as an array (`["en","pl"]`), which is how a person writes them
-    /// by hand — the one place `rewriteOneKey` writes something other than a
-    /// string, and the reason it takes `Any?`.
+    /// by hand.
     public static func persistLanguage(_ setting: LanguageSetting,
                                        at url: URL? = nil) throws {
         let value: Any
@@ -361,10 +353,10 @@ public struct Config: Codable, Sendable {
     /// file stays missing then, because clearing a preference that was never
     /// written needs no file.
     ///
-    /// `Any?` rather than `String?` only because `persistLanguage` writes an
-    /// array; every other caller passes a string. The value must be something
-    /// `JSONSerialization` can encode, which the callers guarantee by taking
-    /// enums rather than free strings.
+    /// `Any?` rather than `String?` because callers write strings, a Bool
+    /// (`persistSetupCompleted`), and arrays of strings (`persistLanguage`,
+    /// `persistMicrophones`). The value must be something `JSONSerialization`
+    /// can encode, which every caller's parameter type guarantees.
     private static func rewriteOneKey(_ key: String, to value: Any?,
                                       at url: URL?) throws {
         let target = url ?? defaultURL
