@@ -158,26 +158,27 @@ struct ConfigTests {
 
     // MARK: - microphone
 
-    @Test("microphone decodes when present")
-    func microphonePresent() {
+    /// Every config written before the list existed holds one bare string.
+    @Test("a single-string microphone loads as a one-entry list, silently")
+    func singleStringMicrophoneStillLoads() {
         let warnings = Warnings()
         let cfg = Config.load(
             from: write(#"{"microphone":"AppleUSBAudioEngine:Blue:Yeti:123:1"}"#),
             warn: warnings.sink)
-        #expect(cfg.microphone == "AppleUSBAudioEngine:Blue:Yeti:123:1")
+        #expect(cfg.microphones == ["AppleUSBAudioEngine:Blue:Yeti:123:1"])
         #expect(warnings.lines.isEmpty)
     }
 
     @Test("microphone defaults to unset when absent")
     func microphoneAbsent() {
-        #expect(Config.load(from: write("{}")).microphone == nil)
+        #expect(Config.load(from: write("{}")).microphones == [])
     }
 
     @Test("a null microphone is unset and silent")
     func microphoneNull() {
         let warnings = Warnings()
         let cfg = Config.load(from: write(#"{"microphone":null}"#), warn: warnings.sink)
-        #expect(cfg.microphone == nil)
+        #expect(cfg.microphones == [])
         #expect(warnings.lines.isEmpty)
     }
 
@@ -193,25 +194,54 @@ struct ConfigTests {
         let cfg = Config.load(from: url, warn: warnings.sink)
         #expect(cfg.engine == .rules)      // not the default — the file survived
         #expect(cfg.timeoutMs == 900)
-        #expect(cfg.microphone == nil)
+        #expect(cfg.microphones == [])
         #expect(warnings.lines.count == 1)
         #expect(warnings.joined.contains(url.path))
         #expect(warnings.joined.contains("microphone"))
     }
 
-    @Test("an array-typed microphone behaves as unset, siblings intact")
-    func microphoneArrayKeepsSiblings() {
+    @Test("an array of strings is a priority list, in file order, siblings intact")
+    func microphoneListLoadsInOrder() {
         let warnings = Warnings()
         let cfg = Config.load(
-            from: write(#"{"microphone":["a","b"],"cloud":{"model":"m"}}"#),
+            from: write(#"{"microphone":["b","a","c"],"cloud":{"model":"m"}}"#),
             warn: warnings.sink)
-        #expect(cfg.microphone == nil)
+        #expect(cfg.microphones == ["b", "a", "c"])
         #expect(cfg.cloud?.model == "m")
+        #expect(warnings.lines.isEmpty)
+    }
+
+    @Test("blank entries are dropped and duplicates keep their first position")
+    func microphoneListDropsEmptyAndDuplicateEntries() {
+        let warnings = Warnings()
+        let cfg = Config.load(
+            from: write(#"{"microphone":["a","","b","a","b","c"]}"#),
+            warn: warnings.sink)
+        #expect(cfg.microphones == ["a", "b", "c"])
+        #expect(warnings.lines.isEmpty)
+    }
+
+    /// The `microphone` guarantee, extended to the list: a typo inside it
+    /// warns once and behaves as unset, and never discards the rest of the
+    /// file.
+    @Test("a malformed microphone value warns once, uses the default, keeps siblings",
+          arguments: [
+              #"["a",42]"#,
+              "42",
+              #"{"uid":"a"}"#,
+          ])
+    func malformedMicrophoneListWarnsAndUsesDefault(value: String) {
+        let warnings = Warnings()
+        let url = write(#"{"engine":"rules","timeoutMs":900,"microphone":"# + value + "}")
+        let cfg = Config.load(from: url, warn: warnings.sink)
+        #expect(cfg.engine == .rules)
+        #expect(cfg.timeoutMs == 900)
+        #expect(cfg.microphones == [])
         #expect(warnings.lines.count == 1)
         #expect(warnings.joined.contains("microphone"))
     }
 
-    // MARK: - persistMicrophone rewrites one key and spares the rest
+    // MARK: - persistMicrophones rewrites one key and spares the rest
 
     private func json(at url: URL) throws -> [String: Any] {
         let parsed = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
@@ -221,16 +251,16 @@ struct ConfigTests {
     /// The critical property: a menu pick must not destroy keys this version
     /// of ara does not know about. A user running a newer config against an
     /// older binary would otherwise lose settings by touching a menu.
-    @Test("setting the key preserves every other key, known and unknown")
-    func persistPreservesUnknownKeys() throws {
+    @Test("saving a list writes it as an array in order and keeps every other key, known and unknown")
+    func persistMicrophonesWritesArrayAndKeepsOtherKeys() throws {
         let url = write(#"""
         {"engine":"rules","timeoutMs":900,"cloud":{"model":"m"},
          "futureKey":{"nested":[1,2]},"flag":true}
         """#)
-        try Config.persistMicrophone("uid-x", at: url)
+        try Config.persistMicrophones(["uid-x", "uid-y"], at: url)
 
         let saved = try json(at: url)
-        #expect(saved["microphone"] as? String == "uid-x")
+        #expect(saved["microphone"] as? [String] == ["uid-x", "uid-y"])
         #expect(saved["engine"] as? String == "rules")
         #expect(saved["timeoutMs"] as? Int == 900)
         #expect((saved["cloud"] as? [String: Any])?["model"] as? String == "m")
@@ -240,15 +270,26 @@ struct ConfigTests {
         // And the rewritten file still loads without a single warning.
         let warnings = Warnings()
         let cfg = Config.load(from: url, warn: warnings.sink)
-        #expect(cfg.microphone == "uid-x")
+        #expect(cfg.microphones == ["uid-x", "uid-y"])
         #expect(cfg.engine == .rules)
         #expect(warnings.lines.isEmpty)
     }
 
-    @Test("clearing the key removes only it")
-    func persistRemoveOnlyMicrophone() throws {
-        let url = write(#"{"microphone":"old","futureKey":"survives"}"#)
-        try Config.persistMicrophone(nil, at: url)
+    /// One shape on disk: the menu never writes a bare string, even for a
+    /// single device.
+    @Test("saving a one-entry list writes an array, not a bare string")
+    func persistingOneMicrophoneWritesAnArray() throws {
+        let url = write(#"{"futureKey":"survives"}"#)
+        try Config.persistMicrophones(["uid-x"], at: url)
+        let saved = try json(at: url)
+        #expect(saved["microphone"] as? [String] == ["uid-x"])
+        #expect(saved["futureKey"] as? String == "survives")
+    }
+
+    @Test("saving an empty list removes the key and only it")
+    func persistingEmptyMicrophoneListRemovesKey() throws {
+        let url = write(#"{"microphone":["old","older"],"futureKey":"survives"}"#)
+        try Config.persistMicrophones([], at: url)
         let saved = try json(at: url)
         #expect(!saved.keys.contains("microphone"))
         #expect(saved["futureKey"] as? String == "survives")
@@ -257,8 +298,8 @@ struct ConfigTests {
     @Test("setting the key overwrites a previous pick")
     func persistOverwritesPreviousPick() throws {
         let url = write(#"{"microphone":"old"}"#)
-        try Config.persistMicrophone("new", at: url)
-        #expect(try json(at: url)["microphone"] as? String == "new")
+        try Config.persistMicrophones(["new"], at: url)
+        #expect(try json(at: url)["microphone"] as? [String] == ["new"])
     }
 
     @Test("a missing file is created, directories included, when setting")
@@ -266,9 +307,9 @@ struct ConfigTests {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("ara-cfg-\(UUID().uuidString)")
             .appendingPathComponent("config.json")
-        try Config.persistMicrophone("uid-x", at: url)
+        try Config.persistMicrophones(["uid-x"], at: url)
         let saved = try json(at: url)
-        #expect(saved["microphone"] as? String == "uid-x")
+        #expect(saved["microphone"] as? [String] == ["uid-x"])
         #expect(saved.count == 1)
     }
 
@@ -276,7 +317,7 @@ struct ConfigTests {
     func persistMissingFileStaysMissing() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("ara-cfg-\(UUID().uuidString).json")
-        try Config.persistMicrophone(nil, at: url)
+        try Config.persistMicrophones([], at: url)
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
@@ -286,7 +327,7 @@ struct ConfigTests {
     func persistMalformedUntouched() throws {
         let url = write("{ not json")
         #expect(throws: (any Error).self) {
-            try Config.persistMicrophone("uid-x", at: url)
+            try Config.persistMicrophones(["uid-x"], at: url)
         }
         #expect(try String(contentsOf: url, encoding: .utf8) == "{ not json")
     }
@@ -295,7 +336,7 @@ struct ConfigTests {
     func persistNonObjectUntouched() throws {
         let url = write("[1,2,3]")
         #expect(throws: (any Error).self) {
-            try Config.persistMicrophone("uid-x", at: url)
+            try Config.persistMicrophones(["uid-x"], at: url)
         }
         #expect(try String(contentsOf: url, encoding: .utf8) == "[1,2,3]")
     }
@@ -761,7 +802,7 @@ struct ConfigDefaultAgreementTests {
         #expect(decoded.hotkey == fresh.hotkey)
         #expect(decoded.model == fresh.model)
         #expect(decoded.inject == fresh.inject)
-        #expect(decoded.microphone == fresh.microphone)
+        #expect(decoded.microphones == fresh.microphones)
     }
 
     /// The one this suite was written for, stated on its own so a failure

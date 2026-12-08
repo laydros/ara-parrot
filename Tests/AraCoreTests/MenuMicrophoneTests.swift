@@ -16,12 +16,13 @@ struct MenuMicrophoneTests {
 
     private static let yeti = dev(41, "uid-yeti", "Yeti")
     private static let builtIn = dev(52, "uid-built-in", "MacBook Pro Microphone")
+    private static let airpods = dev(63, "uid-airpods", "AirPods Pro")
 
-    @Test("no preference: System default is checked, devices listed unchecked")
-    func noPreference() {
+    @Test("an empty list: System default is checked, devices listed unchecked")
+    func emptyListChecksSystemDefault() {
         let model = MicrophoneMenuModel.compute(
             devices: [Self.builtIn, Self.yeti],
-            preferredUID: nil,
+            preferredUIDs: [],
             effective: .systemDefault(Self.builtIn))
         #expect(model.items.map(\.title) == [
             "System default", "MacBook Pro Microphone", "Yeti",
@@ -34,7 +35,7 @@ struct MenuMicrophoneTests {
     func itemUIDs() {
         let model = MicrophoneMenuModel.compute(
             devices: [Self.builtIn, Self.yeti],
-            preferredUID: nil,
+            preferredUIDs: [],
             effective: .systemDefault(Self.builtIn))
         #expect(model.items.map(\.uid) == [nil, "uid-built-in", "uid-yeti"])
     }
@@ -43,29 +44,48 @@ struct MenuMicrophoneTests {
     func chosenDevice() {
         let model = MicrophoneMenuModel.compute(
             devices: [Self.builtIn, Self.yeti],
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             effective: .chosen(Self.yeti))
         #expect(model.items.map(\.checked) == [false, false, true])
         #expect(model.status == nil)
     }
 
-    @Test("fallback: nothing is checked and the status names the stand-in")
-    func fallbackLabeled() {
+    @Test("no listed mic connected: nothing is checked and the status names the stand-in")
+    func noListedMicConnectedChecksNothingAndSaysSo() {
         let model = MicrophoneMenuModel.compute(
             devices: [Self.builtIn],
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
             effective: .fallback(Self.builtIn))
-        // The preferred device is disconnected, so no row can honestly carry
-        // the check: the built-in mic is in use but was not picked, and
+        // No listed device is connected, so no row can honestly carry the
+        // check: the built-in mic is in use but was not picked, and
         // "System default" was not picked either.
         #expect(model.items.map(\.checked) == [false, false])
-        #expect(model.status == "preferred mic disconnected — using MacBook Pro Microphone")
+        #expect(model.status == "no preferred mic connected — using MacBook Pro Microphone")
+    }
+
+    /// The check marks the listed device that is recording, not merely the
+    /// first entry of the list, and not every listed device.
+    @Test("the check sits on the listed mic in use, not on other listed mics")
+    func menuChecksTheListedMicInUse() {
+        let secondInUse = MicrophoneMenuModel.compute(
+            devices: [Self.builtIn, Self.airpods],
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
+            effective: .chosen(Self.airpods))
+        #expect(secondInUse.items.map(\.checked) == [false, false, true])
+        #expect(secondInUse.status == nil)
+
+        let firstInUse = MicrophoneMenuModel.compute(
+            devices: [Self.builtIn, Self.yeti, Self.airpods],
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
+            effective: .chosen(Self.yeti))
+        #expect(firstInUse.items.map(\.checked) == [false, false, true, false])
+        #expect(firstInUse.status == nil)
     }
 
     @Test("no devices at all: the status says so")
     func noDevices() {
         let model = MicrophoneMenuModel.compute(
-            devices: [], preferredUID: nil, effective: .none)
+            devices: [], preferredUIDs: [], effective: .none)
         #expect(model.items.map(\.title) == ["System default"])
         #expect(model.items.map(\.checked) == [true])
         #expect(model.status == "no microphone connected")
@@ -74,7 +94,7 @@ struct MenuMicrophoneTests {
     @Test("no devices with a preference set: nothing checked, same status")
     func noDevicesWithPreference() {
         let model = MicrophoneMenuModel.compute(
-            devices: [], preferredUID: "uid-yeti", effective: .none)
+            devices: [], preferredUIDs: ["uid-yeti"], effective: .none)
         #expect(model.items.map(\.checked) == [false])
         #expect(model.status == "no microphone connected")
     }
@@ -83,7 +103,7 @@ struct MenuMicrophoneTests {
     func allItemsEnabled() {
         let model = MicrophoneMenuModel.compute(
             devices: [Self.builtIn],
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             effective: .fallback(Self.builtIn))
         #expect(model.items.allSatisfy { $0.enabled })
     }
