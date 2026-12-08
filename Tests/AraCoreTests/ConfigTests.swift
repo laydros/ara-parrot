@@ -349,7 +349,7 @@ struct ConfigTests {
 
     // MARK: - persistCleanup: the same one-key rewrite, for the Cleanup menu
 
-    /// The same critical property `persistMicrophone` pins: a menu pick must
+    /// The same critical property `persistMicrophones` pins: a menu pick must
     /// not destroy keys this version of ara does not know about.
     @Test("persisting cleanup preserves every other key, known and unknown")
     func persistCleanupPreservesUnknownKeys() throws {
