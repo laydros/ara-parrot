@@ -448,6 +448,11 @@ struct Run: ParsableCommand {
                 preferredUIDs: micStore.preferredUIDs,
                 effective: micStore.effective))
         }
+        // Set when a microphone pick could not be written. From then on the
+        // file on disk is older than the store, so later picks start from the
+        // store's list: reading the stale file would bring back entries the
+        // user already cleared.
+        var microphoneSaveFailed = false
         MainActor.assumeIsolated {
             refreshMicrophoneMenu()
             menuBar.onMicrophonePicked = { uid in
@@ -460,10 +465,13 @@ struct Run: ParsableCommand {
                 // reorder or remove entries, and saving the startup list would
                 // silently undo those edits. When the file says nothing usable
                 // (`nil`), the store's own list is the base.
-                let list = micStore.pick(uid, onto: Config.savedMicrophones())
+                let list = micStore.pick(
+                    uid, onto: microphoneSaveFailed ? nil : Config.savedMicrophones())
                 do {
                     try Config.persistMicrophones(list)
+                    microphoneSaveFailed = false
                 } catch {
+                    microphoneSaveFailed = true
                     // Our own error explains itself; a foreign one is reduced
                     // to its type name, the same rule `Config.load` follows.
                     let reason = (error as? Config.PersistError)?.description
@@ -723,6 +731,10 @@ struct Run: ParsableCommand {
                 }
             }
         }
+        // The submenu was first painted before this observer existed; a device
+        // plugged in between the two fired no callback, so paint once more now
+        // that every later change will be seen.
+        Task { @MainActor in refreshMicrophoneMenu() }
         // Mid-utterance loss and recovery, from the capture itself. Without
         // this, a degrade is invisible: the overlay keeps animating bars over
         // silence and the menu keeps claiming "● recording". Fired on the
