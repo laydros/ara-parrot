@@ -745,14 +745,16 @@ built-in one.
       close up); the transcript must clearly come from it. No restart, no
       re-arm — the pick is resolved at the next hotkey press.
 - [ ] 👤 **9t-c. A pick persists across restart.** Quit the daemon, confirm
-      `grep microphone ~/.config/ara/config.json` shows the device's UID,
-      restart, and confirm the menu shows the same check and dictation still
-      uses that mic. Then confirm the rewrite spared the rest of the file:
-      every key that was in `config.json` before the pick must still be there.
+      `grep -A3 microphone ~/.config/ara/config.json` shows the device's UID
+      first inside the `microphone` array (the file is pretty-printed, so the
+      UID is on the line after the key), restart, and confirm the menu shows
+      the same check and dictation still uses that mic. Then confirm the
+      rewrite spared the rest of the file: every key that was in
+      `config.json` before the pick must still be there.
 - [ ] 👤 **9t-d. Unplug the picked USB mic mid-dictation.** Make sure another
       input is available as a stand-in and that no other listed mic is
-      connected, or the status line will not show the fallback text. Hold the hotkey,
-      speak, yank the cable mid-sentence, keep speaking, release. The
+      connected, or the status line will not show the fallback text. Hold the
+      hotkey, speak, yank the cable mid-sentence, keep speaking, release. The
       utterance must **survive on the fallback device** — text appears, the
       daemon stays alive, and the submenu now shows
       `no preferred mic connected — using <device>` with **no row checked**

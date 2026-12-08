@@ -90,9 +90,10 @@ Step by step, with what each stage guarantees:
    `ModifierEdgeDetector`, which is pure and unit-tested.
 
 2. **Capture.** `.pressed` starts `AudioCapture`, which routes its own
-   `AVAudioEngine` to the device `MicrophoneStore` resolved from the `microphone` priority list, taps the input
-   node, and converts to 16 kHz mono `Float32` inside the tap callback. The
-   system default input is never written.
+   `AVAudioEngine` to the device `MicrophoneStore` resolved from the
+   `microphone` priority list, taps the input node, and converts to 16 kHz
+   mono `Float32` inside the tap callback. The system default input is never
+   written.
 
 3. **Release, and the by-value sample.** On `.released` the samples are taken,
    and — on the main actor, where the AppKit read is legal — `FrontmostApp.bundleID`
@@ -324,8 +325,8 @@ config is being ignored" from "my config is being honoured" without a line.
 The whole-file discard is still real, and `Config`'s decoder shows exactly
 where the exceptions are: `microphone` and `cleanup` catch their own decode
 errors and stash a `*Problem` string for `load` to render, precisely so a typo
-in a routing preference (the `microphone` priority list) or a taste setting cannot cost the user their cloud
-section. Every other key throws.
+in a routing preference (the `microphone` priority list) or a taste setting
+cannot cost the user their cloud section. Every other key throws.
 
 Menu picks persist through `Config.rewriteOneKey`, which reads the file back as
 generic JSON, changes one key, and rewrites. Decoding through `Config` and
@@ -517,9 +518,11 @@ stand-in honestly rather than checkmarking a device that is not in use.
 `microphone` is an ordered list of device UIDs: the first one connected is
 `chosen`; with an empty list the system default (or the first input) is
 `systemDefault`; with a non-empty list and none connected that stand-in is
-`fallback`; with no input at all it is `none`. A menu pick moves its UID to the front of the list; "System
-default" empties it. Core Audio's private per-process aggregate
-(`CADefaultDeviceAggregate…`) is filtered out of enumeration.
+`fallback`; with no input at all it is `none`. A menu pick moves its UID to the
+front of the list currently in `config.json` (`Config.savedMicrophones`, so
+hand edits since startup survive); "System default" empties it. Core Audio's
+private per-process aggregate (`CADefaultDeviceAggregate…`) is filtered out of
+enumeration.
 
 **`Formatting/`** — `Formatter` (the protocol: safe to call concurrently, never
 returns empty for non-empty input), `FormatterChain`, the three model engines,
