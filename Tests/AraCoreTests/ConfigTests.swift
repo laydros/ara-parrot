@@ -215,9 +215,9 @@ struct ConfigTests {
     func microphoneListDropsEmptyAndDuplicateEntries() {
         let warnings = Warnings()
         let cfg = Config.load(
-            from: write(#"{"microphone":["a","","b","a","b","c"]}"#),
+            from: write(#"{"microphone":["b","","a","c","b","a"]}"#),
             warn: warnings.sink)
-        #expect(cfg.microphones == ["a", "b", "c"])
+        #expect(cfg.microphones == ["b", "a", "c"])
         #expect(warnings.lines.isEmpty)
     }
 
@@ -257,10 +257,10 @@ struct ConfigTests {
         {"engine":"rules","timeoutMs":900,"cloud":{"model":"m"},
          "futureKey":{"nested":[1,2]},"flag":true}
         """#)
-        try Config.persistMicrophones(["uid-x", "uid-y"], at: url)
+        try Config.persistMicrophones(["uid-y", "uid-x"], at: url)
 
         let saved = try json(at: url)
-        #expect(saved["microphone"] as? [String] == ["uid-x", "uid-y"])
+        #expect(saved["microphone"] as? [String] == ["uid-y", "uid-x"])
         #expect(saved["engine"] as? String == "rules")
         #expect(saved["timeoutMs"] as? Int == 900)
         #expect((saved["cloud"] as? [String: Any])?["model"] as? String == "m")
@@ -270,7 +270,7 @@ struct ConfigTests {
         // And the rewritten file still loads without a single warning.
         let warnings = Warnings()
         let cfg = Config.load(from: url, warn: warnings.sink)
-        #expect(cfg.microphones == ["uid-x", "uid-y"])
+        #expect(cfg.microphones == ["uid-y", "uid-x"])
         #expect(cfg.engine == .rules)
         #expect(warnings.lines.isEmpty)
     }
@@ -286,9 +286,15 @@ struct ConfigTests {
         #expect(saved["futureKey"] as? String == "survives")
     }
 
-    @Test("saving an empty list removes the key and only it")
-    func persistingEmptyMicrophoneListRemovesKey() throws {
-        let url = write(#"{"microphone":["old","older"],"futureKey":"survives"}"#)
+    /// Run against both shapes on disk: a bare string written before the list
+    /// existed, and a list.
+    @Test("saving an empty list removes the key and only it",
+          arguments: [
+              #""old""#,
+              #"["old","older"]"#,
+          ])
+    func persistingEmptyMicrophoneListRemovesKey(onDisk: String) throws {
+        let url = write(#"{"microphone":"# + onDisk + #","futureKey":"survives"}"#)
         try Config.persistMicrophones([], at: url)
         let saved = try json(at: url)
         #expect(!saved.keys.contains("microphone"))

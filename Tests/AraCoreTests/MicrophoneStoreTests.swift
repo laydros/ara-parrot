@@ -254,19 +254,21 @@ struct MicrophoneStoreTests {
         #expect(changes == 0)
     }
 
+    /// The top entry stays unplugged throughout, so the switch is between two
+    /// lower-ranked entries: the second, plugged in, beats the third.
     @Test("plugging in a higher-priority mic switches to it and fires")
     func pluggingInHigherPriorityMicSwitchesToIt() {
         let hw = FakeHardware()
-        hw.devices = [Self.builtIn, Self.airpods]
+        hw.devices = [Self.builtIn]
         hw.defaultID = Self.builtIn.id
-        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods"])
-        #expect(store.effective == .chosen(Self.airpods))
+        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods", "uid-built-in"])
+        #expect(store.effective == .chosen(Self.builtIn))
         var changes = 0
         store.onChange = { changes += 1 }
 
-        hw.devices = [Self.builtIn, Self.airpods, Self.yeti]
+        hw.devices = [Self.builtIn, Self.airpods]
         hw.fire?()
-        #expect(store.effective == .chosen(Self.yeti))
+        #expect(store.effective == .chosen(Self.airpods))
         #expect(changes == 1)
     }
 
@@ -375,6 +377,9 @@ struct MicrophoneStoreTests {
     @Test("Core Audio's per-process default aggregate is hidden; user aggregates are not")
     func aggregateDevicesAreHidden() {
         #expect(!CoreAudioInputs.isListed(uid: "CADefaultDeviceAggregate-1234-5"))
+        // The rule is the prefix, not the `-<pid>-<n>` shape after it.
+        #expect(!CoreAudioInputs.isListed(uid: "CADefaultDeviceAggregate"))
+        #expect(!CoreAudioInputs.isListed(uid: "CADefaultDeviceAggregate:7"))
         #expect(CoreAudioInputs.isListed(uid: "~:AMS2_Aggregate:0"))
         #expect(CoreAudioInputs.isListed(uid: "BuiltInMicrophoneDevice"))
         #expect(CoreAudioInputs.isListed(uid: "AppleUSBAudioEngine:Blue:Yeti:123:1"))
