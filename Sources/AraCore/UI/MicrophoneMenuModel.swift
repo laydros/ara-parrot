@@ -58,4 +58,15 @@ public struct MicrophoneMenuModel: Equatable, Sendable {
         }
         return MicrophoneMenuModel(status: status, items: items)
     }
+
+    /// The menu for a priority list of preferred UIDs. Delegates to the
+    /// single-UID rule with the list's first entry until the list is
+    /// implemented.
+    public static func compute(
+        devices: [MicrophoneStore.Device],
+        preferredUIDs: [String],
+        effective: MicrophoneStore.Effective
+    ) -> MicrophoneMenuModel {
+        compute(devices: devices, preferredUID: preferredUIDs.first, effective: effective)
+    }
 }

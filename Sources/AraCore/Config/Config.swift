@@ -45,6 +45,13 @@ public struct Config: Codable, Sendable {
     /// it against the connected devices and falls back when it is absent.
     public var microphone: String?
 
+    /// Core Audio UIDs of the preferred input devices, in priority order;
+    /// empty for the system default. Read from the `microphone` key.
+    /// Delegates to the single-UID `microphone` until the list is implemented.
+    public var microphones: [String] {
+        microphone.map { [$0] } ?? []
+    }
+
     /// How transcripts are delivered: `"auto"`, `"type"`, or `"paste"`. Kept
     /// as the raw string and parsed in `StartupResolution.injection`, the
     /// same lenient shape as `hotkey`: a typo here warns and falls back to
@@ -275,6 +282,13 @@ public struct Config: Codable, Sendable {
     /// were never valid in this file to begin with.
     public static func persistMicrophone(_ uid: String?, at url: URL? = nil) throws {
         try rewriteOneKey("microphone", to: uid, at: url)
+    }
+
+    /// Sets the `microphone` key to a priority list of device UIDs, or removes
+    /// it when the list is empty, with `persistMicrophone`'s guarantees.
+    /// Delegates to the single-UID path until the list is implemented.
+    public static func persistMicrophones(_ uids: [String], at url: URL? = nil) throws {
+        try persistMicrophone(uids.first, at: url)
     }
 
     /// Sets the `cleanup` key in the config file, with `persistMicrophone`'s

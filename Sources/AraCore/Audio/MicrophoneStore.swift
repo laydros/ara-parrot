@@ -90,6 +90,13 @@ public final class MicrophoneStore {
         return _preferredUID
     }
 
+    /// The user's preferred devices in priority order, empty for "follow the
+    /// system default". Delegates to `preferredUID` until the list is
+    /// implemented.
+    public var preferredUIDs: [String] {
+        preferredUID.map { [$0] } ?? []
+    }
+
     /// Fired after the device list or the resolved device changed — never for
     /// an event that changed neither. Invoked on an arbitrary queue (the
     /// listener's queue for hardware events, the caller's thread for
@@ -127,6 +134,25 @@ public final class MicrophoneStore {
         stopListening = startListening { [weak self] in self?.refresh() }
     }
 
+    /// Watches the real hardware. `preferredUIDs` is `Config.microphones`.
+    /// Delegates to the single-UID initializer with the list's first entry
+    /// until the list is implemented.
+    public convenience init(preferredUIDs: [String]) {
+        self.init(preferredUID: preferredUIDs.first)
+    }
+
+    /// The seam, taking a priority list. Delegates to the single-UID seam with
+    /// the list's first entry until the list is implemented.
+    convenience init(preferredUIDs: [String],
+                     enumerate: @escaping () -> [Device],
+                     defaultInputID: @escaping () -> AudioDeviceID?,
+                     startListening: (@escaping () -> Void) -> (() -> Void)) {
+        self.init(preferredUID: preferredUIDs.first,
+                  enumerate: enumerate,
+                  defaultInputID: defaultInputID,
+                  startListening: startListening)
+    }
+
     deinit {
         stopListening?()
     }
@@ -140,6 +166,27 @@ public final class MicrophoneStore {
         _preferredUID = uid
         lock.unlock()
         refresh()
+    }
+
+    /// Applies a menu pick to the priority list and re-resolves, firing
+    /// `onChange` on a change; `nil` clears the list. Returns the new list for
+    /// the caller to persist. Delegates to `setPreferredUID` until the list is
+    /// implemented.
+    @discardableResult
+    public func pick(_ uid: String?) -> [String] {
+        setPreferredUID(uid)
+        return uid.map { [$0] } ?? []
+    }
+
+    /// The resolution rule for a priority list. Delegates to the single-UID
+    /// rule with the list's first entry until the list is implemented.
+    static func resolve(
+        preferredUIDs: [String],
+        devices: [Device],
+        systemDefaultID: AudioDeviceID?
+    ) -> Effective {
+        resolve(preferredUID: preferredUIDs.first, devices: devices,
+                systemDefaultID: systemDefaultID)
     }
 
     /// The pure resolution rule: preferred UID if connected → system default
@@ -215,6 +262,12 @@ enum CoreAudioInputs {
             let name = stringProperty(of: id, selector: kAudioObjectPropertyName) ?? uid
             return MicrophoneStore.Device(id: id, uid: uid, name: name)
         }
+    }
+
+    /// Whether a device with this UID belongs in the device list. Always true
+    /// until the aggregate filter is implemented.
+    static func isListed(uid: String) -> Bool {
+        true
     }
 
     /// The system default input, or nil when there is none. Read-only: ara

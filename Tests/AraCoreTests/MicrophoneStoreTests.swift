@@ -20,7 +20,7 @@ struct MicrophoneStoreTests {
     @Test("a connected preferred device is chosen")
     func preferredConnected() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             devices: [Self.builtIn, Self.yeti],
             systemDefaultID: Self.builtIn.id)
         #expect(effective == .chosen(Self.yeti))
@@ -29,7 +29,7 @@ struct MicrophoneStoreTests {
     @Test("the preference beats the system default when both are connected")
     func preferredBeatsDefault() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-airpods",
+            preferredUIDs: ["uid-airpods"],
             devices: [Self.builtIn, Self.airpods],
             systemDefaultID: Self.builtIn.id)
         #expect(effective == .chosen(Self.airpods))
@@ -38,7 +38,7 @@ struct MicrophoneStoreTests {
     @Test("a disconnected preference falls back to the system default, and says so")
     func preferredMissingFallsBackToDefault() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             devices: [Self.builtIn, Self.airpods],
             systemDefaultID: Self.builtIn.id)
         #expect(effective == .fallback(Self.builtIn))
@@ -47,7 +47,7 @@ struct MicrophoneStoreTests {
     @Test("a disconnected preference with no system default falls back to the first input")
     func preferredMissingNoDefault() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             devices: [Self.airpods, Self.builtIn],
             systemDefaultID: nil)
         #expect(effective == .fallback(Self.airpods))
@@ -56,7 +56,7 @@ struct MicrophoneStoreTests {
     @Test("a system default that is not an input device is skipped for the first input")
     func defaultNotInList() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-yeti",
+            preferredUIDs: ["uid-yeti"],
             devices: [Self.airpods],
             systemDefaultID: 999)
         #expect(effective == .fallback(Self.airpods))
@@ -65,14 +65,14 @@ struct MicrophoneStoreTests {
     @Test("a disconnected preference with no devices at all resolves to none")
     func preferredMissingEmptyList() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: "uid-yeti", devices: [], systemDefaultID: nil)
+            preferredUIDs: ["uid-yeti"], devices: [], systemDefaultID: nil)
         #expect(effective == .none)
     }
 
-    @Test("no preference uses the system default")
-    func noPreferenceUsesDefault() {
+    @Test("an empty list uses the system default")
+    func emptyListFollowsSystemDefault() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: nil,
+            preferredUIDs: [],
             devices: [Self.yeti, Self.builtIn],
             systemDefaultID: Self.builtIn.id)
         #expect(effective == .systemDefault(Self.builtIn))
@@ -81,7 +81,7 @@ struct MicrophoneStoreTests {
     @Test("no preference and no default uses the first input")
     func noPreferenceNoDefault() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: nil,
+            preferredUIDs: [],
             devices: [Self.yeti, Self.builtIn],
             systemDefaultID: nil)
         #expect(effective == .systemDefault(Self.yeti))
@@ -90,8 +90,39 @@ struct MicrophoneStoreTests {
     @Test("no preference and no devices resolves to none")
     func noPreferenceEmptyList() {
         let effective = MicrophoneStore.resolve(
-            preferredUID: nil, devices: [], systemDefaultID: nil)
+            preferredUIDs: [], devices: [], systemDefaultID: nil)
         #expect(effective == .none)
+    }
+
+    // MARK: - resolve, a priority list
+
+    @Test("with several listed mics connected, the highest-priority one records")
+    func firstConnectedListedMicWins() {
+        let effective = MicrophoneStore.resolve(
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
+            devices: [Self.builtIn, Self.airpods, Self.yeti],
+            systemDefaultID: Self.builtIn.id)
+        #expect(effective == .chosen(Self.yeti))
+    }
+
+    /// At work the home mic is absent; the headset listed second must win
+    /// over the system default.
+    @Test("an unplugged higher-priority mic is skipped for the next listed one")
+    func skipsUnpluggedHigherPriorityMic() {
+        let effective = MicrophoneStore.resolve(
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
+            devices: [Self.builtIn, Self.airpods],
+            systemDefaultID: Self.builtIn.id)
+        #expect(effective == .chosen(Self.airpods))
+    }
+
+    @Test("no listed mic connected falls back to the system default, and says so")
+    func noListedMicConnectedFallsBackToDefault() {
+        let effective = MicrophoneStore.resolve(
+            preferredUIDs: ["uid-yeti", "uid-airpods"],
+            devices: [Self.builtIn],
+            systemDefaultID: Self.builtIn.id)
+        #expect(effective == .fallback(Self.builtIn))
     }
 
     // MARK: - the store around it
@@ -105,9 +136,9 @@ struct MicrophoneStoreTests {
         var fire: (() -> Void)?
         var listenerRemoved = false
 
-        func store(preferredUID: String? = nil) -> MicrophoneStore {
+        func store(preferredUIDs: [String] = []) -> MicrophoneStore {
             MicrophoneStore(
-                preferredUID: preferredUID,
+                preferredUIDs: preferredUIDs,
                 enumerate: { self.devices },
                 defaultInputID: { self.defaultID },
                 startListening: { refresh in
@@ -175,7 +206,7 @@ struct MicrophoneStoreTests {
         let hw = FakeHardware()
         hw.devices = [Self.builtIn, Self.yeti]
         hw.defaultID = Self.builtIn.id
-        let store = hw.store(preferredUID: "uid-yeti")
+        let store = hw.store(preferredUIDs: ["uid-yeti"])
         #expect(store.effective == .chosen(Self.yeti))
         var changes = 0
         store.onChange = { changes += 1 }
@@ -192,8 +223,8 @@ struct MicrophoneStoreTests {
         #expect(changes == 2)
     }
 
-    @Test("setPreferredUID re-resolves and fires")
-    func setPreferredFires() {
+    @Test("pick re-resolves and fires")
+    func pickFires() {
         let hw = FakeHardware()
         hw.devices = [Self.builtIn, Self.yeti]
         hw.defaultID = Self.builtIn.id
@@ -201,17 +232,17 @@ struct MicrophoneStoreTests {
         var changes = 0
         store.onChange = { changes += 1 }
 
-        store.setPreferredUID("uid-yeti")
+        store.pick("uid-yeti")
         #expect(store.effective == .chosen(Self.yeti))
         #expect(changes == 1)
 
-        store.setPreferredUID(nil)
+        store.pick(nil)
         #expect(store.effective == .systemDefault(Self.builtIn))
         #expect(changes == 2)
     }
 
-    @Test("setPreferredUID that changes nothing effective stays silent")
-    func setPreferredNoChangeSilent() {
+    @Test("a pick that changes nothing stays silent")
+    func pickNoChangeSilent() {
         let hw = FakeHardware()
         hw.devices = [Self.builtIn]
         hw.defaultID = Self.builtIn.id
@@ -219,8 +250,93 @@ struct MicrophoneStoreTests {
         var changes = 0
         store.onChange = { changes += 1 }
 
-        store.setPreferredUID(nil)
+        store.pick(nil)
         #expect(changes == 0)
+    }
+
+    @Test("plugging in a higher-priority mic switches to it and fires")
+    func pluggingInHigherPriorityMicSwitchesToIt() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods"])
+        #expect(store.effective == .chosen(Self.airpods))
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        hw.devices = [Self.builtIn, Self.airpods, Self.yeti]
+        hw.fire?()
+        #expect(store.effective == .chosen(Self.yeti))
+        #expect(changes == 1)
+    }
+
+    @Test("unplugging the top listed mic falls to the second listed one and fires once")
+    func unpluggingTopMicFallsToSecondListed() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods"])
+        #expect(store.effective == .chosen(Self.yeti))
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        hw.devices = [Self.builtIn, Self.airpods]
+        hw.fire?()
+        #expect(store.effective == .chosen(Self.airpods))
+        #expect(changes == 1)
+    }
+
+    @Test("picking a listed mic moves it to the top, without a duplicate")
+    func pickMovesMicToTopWithoutDuplicates() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods", "uid-built-in"])
+
+        let saved = store.pick("uid-airpods")
+        #expect(saved == ["uid-airpods", "uid-yeti", "uid-built-in"])
+        #expect(store.preferredUIDs == saved)
+        #expect(store.effective == .chosen(Self.airpods))
+    }
+
+    @Test("picking an unlisted mic inserts it at the top")
+    func pickInsertsUnlistedMicAtTop() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti"])
+
+        let saved = store.pick("uid-airpods")
+        #expect(saved == ["uid-airpods", "uid-yeti"])
+        #expect(store.preferredUIDs == saved)
+        #expect(store.effective == .chosen(Self.airpods))
+    }
+
+    @Test("picking System default clears the list")
+    func pickingSystemDefaultClearsList() {
+        let hw = FakeHardware()
+        hw.devices = [Self.builtIn, Self.yeti, Self.airpods]
+        hw.defaultID = Self.builtIn.id
+        let store = hw.store(preferredUIDs: ["uid-yeti", "uid-airpods"])
+
+        let saved = store.pick(nil)
+        #expect(saved == [])
+        #expect(store.preferredUIDs == [])
+        #expect(store.effective == .systemDefault(Self.builtIn))
+    }
+
+    /// With no inputs, `effective` is `.none` before and after, yet the list
+    /// changed: without the notification the menu keeps a stale checkmark.
+    @Test("picking System default with no inputs still fires onChange")
+    func pickingSystemDefaultWithNoInputsStillFiresOnChange() {
+        let hw = FakeHardware()
+        let store = hw.store(preferredUIDs: ["uid-yeti"])
+        #expect(store.effective == .none)
+        var changes = 0
+        store.onChange = { changes += 1 }
+
+        store.pick(nil)
+        #expect(changes == 1)
     }
 
     @Test("deinit removes the listeners")
@@ -233,15 +349,15 @@ struct MicrophoneStoreTests {
         #expect(hw.listenerRemoved)
     }
 
-    @Test("preferredUID is readable — the menu needs it to place the check")
-    func preferredUIDReadable() {
+    @Test("preferredUIDs is readable — the menu needs it to place the check")
+    func preferredUIDsReadable() {
         let hw = FakeHardware()
         hw.devices = [Self.builtIn]
-        let store = hw.store(preferredUID: "uid-yeti")
-        #expect(store.preferredUID == "uid-yeti")
+        let store = hw.store(preferredUIDs: ["uid-yeti"])
+        #expect(store.preferredUIDs == ["uid-yeti"])
 
-        store.setPreferredUID(nil)
-        #expect(store.preferredUID == nil)
+        store.pick(nil)
+        #expect(store.preferredUIDs == [])
     }
 
     @Test("Effective.device exposes the resolved device, or nil for none")
@@ -250,5 +366,17 @@ struct MicrophoneStoreTests {
         #expect(MicrophoneStore.Effective.fallback(Self.builtIn).device == Self.builtIn)
         #expect(MicrophoneStore.Effective.systemDefault(Self.airpods).device == Self.airpods)
         #expect(MicrophoneStore.Effective.none.device == nil)
+    }
+
+    // MARK: - enumeration
+
+    /// Core Audio's private per-process default-device aggregate is hidden;
+    /// an aggregate the user built in Audio MIDI Setup is not.
+    @Test("Core Audio's per-process default aggregate is hidden; user aggregates are not")
+    func aggregateDevicesAreHidden() {
+        #expect(!CoreAudioInputs.isListed(uid: "CADefaultDeviceAggregate-1234-5"))
+        #expect(CoreAudioInputs.isListed(uid: "~:AMS2_Aggregate:0"))
+        #expect(CoreAudioInputs.isListed(uid: "BuiltInMicrophoneDevice"))
+        #expect(CoreAudioInputs.isListed(uid: "AppleUSBAudioEngine:Blue:Yeti:123:1"))
     }
 }
