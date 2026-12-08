@@ -736,7 +736,8 @@ steps need a **second input device** (a USB mic or AirPods) alongside the
 built-in one.
 
 - [ ] 👤 **9t-a. The menu lists what is connected.** With the daemon running,
-      open the menu bar item → **Microphone**. Every connected input must be
+      open the menu bar item → **Microphone**. Every connected input (except
+      Core Audio's private `CADefaultDeviceAggregate` device) must be
       listed by name under a "System default" first entry, and "System
       default" must carry the check when the config has no `microphone` key.
 - [ ] 👤 **9t-b. A pick routes the very next utterance.** Pick the USB mic,
@@ -748,7 +749,9 @@ built-in one.
       restart, and confirm the menu shows the same check and dictation still
       uses that mic. Then confirm the rewrite spared the rest of the file:
       every key that was in `config.json` before the pick must still be there.
-- [ ] 👤 **9t-d. Unplug the picked USB mic mid-dictation.** Hold the hotkey,
+- [ ] 👤 **9t-d. Unplug the picked USB mic mid-dictation.** Make sure another
+      input is available as a stand-in and that no other listed mic is
+      connected, or the status line will not show the fallback text. Hold the hotkey,
       speak, yank the cable mid-sentence, keep speaking, release. The
       utterance must **survive on the fallback device** — text appears, the
       daemon stays alive, and the submenu now shows
