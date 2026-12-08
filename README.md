@@ -355,10 +355,12 @@ typed verbatim; no formatting engine ever sees it.
 `~/.config/ara/snippets.json`, or **Edit snippets…** in the menu. See
 [Snippets](#snippets).
 
-**Microphone picking and disconnect survival.** Records from the system default
-input, live, unless you pin one in the **Microphone** menu. A pinned mic that
-unplugs falls back to whatever remains and returns by itself on replug. A mic
-that dies mid-dictation does not cost you the utterance: recording continues on
+**Microphone priority list and disconnect survival.** Records from the system
+default input, live, unless you list preferred mics in `config.json` or pick one
+in the **Microphone** menu. Ara uses the first listed mic that is connected, so
+a USB mic at home and a headset at work both work with no switching. When the
+preferred mic unplugs it falls to the next one, then to the system default, and
+it returns by itself on replug. A mic that dies mid-dictation does not cost you the utterance: recording continues on
 the fallback, and when there is nothing left the pill says `no microphone` and
 everything captured so far is kept. See [Microphone](#microphone).
 
@@ -384,7 +386,7 @@ effect:
 
 | Item | What it does | Applies |
 |---|---|---|
-| **Microphone** | pick an input device, or **System default**; saved to `microphone`. Shows `preferred mic disconnected — using <device>` or `no microphone connected` when either is true | next utterance |
+| **Microphone** | pick an input device, or **System default**; saved to `microphone`. Shows `no preferred mic connected — using <device>` or `no microphone connected` when either is true | next utterance |
 | **Cleanup** | editing intensity `none`/`light`/`medium`/`high`; saved to `cleanup` | on restart |
 | **Language** | **Automatic**, or tick the languages you dictate in; saved to `language`. Ticking one language pins it — one decoder pass, nothing to misdetect. Ticking two or more monitors that set. On an English-only model every row is dead and the caption says which models are not | next utterance |
 | **Mode** | **Auto (per app)** or a pinned mode; deliberately *never* saved — it is a session override, and the `mode` key stays your startup default | next utterance |
@@ -461,7 +463,8 @@ is the normal case and says nothing.
  "hotkey": "right-command", "model": "whisper-base.en",
  "inject": "auto", "pasteRestoreMs": 300, "timeoutMs": 2500,
  "language": ["en", "pl"],
- "microphone": "AppleUSBAudioEngine:Blue:Yeti:123:1"}
+ "microphone": ["AppleUSBAudioEngine:Blue:Yeti:123:1",
+                 "AppleUSBAudioEngine:Jabra:Evolve:456:1"]}
 ```
 
 | Key | Type | Default | What it does | A bad value |
@@ -474,7 +477,7 @@ is the normal case and says nothing.
 | `inject` | `"auto"`, `"type"`, `"paste"` | `"auto"` | how transcripts are delivered | warns, uses `auto`; a non-string discards the whole file |
 | `pasteRestoreMs` | int | `300` | how long the target app gets to service the ⌘V before your pasteboard is restored | clamped to 50–5000 with a warning; a non-int discards the whole file |
 | `timeoutMs` | int | `2500` | deadline **per formatter**, not a total budget — under `cloud` a hung cloud then a hung MLX costs two of these before the rules floor runs | clamped up to 50 with a warning; a non-int discards the whole file |
-| `microphone` | Core Audio device UID | absent — follow the system default | pins an input device. The menu writes this; there is no reason to type one by hand | warns, uses the default input; the rest of the file survives |
+| `microphone` | a Core Audio device UID, or a list of them in priority order | absent — follow the system default | the input devices to prefer; the first one connected is used. The menu writes this as a list; a single string is also accepted. Blank entries are dropped and a repeated UID keeps its first position | anything else warns once, uses the default input; the rest of the file survives |
 | `language` | `"auto"`, one code (`"pl"`), or a list (`["en","pl"]` or `"en,pl"`) | `"auto"` | which language(s) dictation is transcribed in — see [Languages](#languages) | warns, naming the bad code, and detects automatically; the rest of the file survives |
 | `cloud` | object | absent — no cloud formatter is built at all | `provider` (default `"anthropic"`), `model` (default `"claude-opus-5"`), `keychainAccount` (default `"ara-cloud"`). A `provider` other than `anthropic` disables the formatter rather than sending that vendor's key here | a wrongly-typed sub-key discards the whole file |
 
@@ -548,17 +551,36 @@ Dvorak and Colemak users should set `"inject": "type"` for now: the synthesized
 ## Microphone
 
 By default Ara records from the system default input, live — change it in
-System Settings and the next dictation follows. To pin a specific mic instead,
-use the menu bar item → **Microphone** and pick one; the choice is saved to the
-config file as a Core Audio device UID, which survives replug and reboot, and
-only that key is touched. Picking **System default** clears it. Ara never
-writes the *system's* default input; routing is applied to its own audio engine
-only.
+System Settings and the next dictation follows. To prefer specific mics
+instead, use the menu bar item → **Microphone** and pick one, or list them in
+the config file as Core Audio device UIDs, which survive replug and reboot. The
+`microphone` key is an ordered list, highest priority first. A single string is
+also accepted:
 
-If the picked mic is unplugged, Ara falls back — to the system default input,
-or to the first available input when the default is not usable — until it
-returns. The submenu says so, and shows no checkmark on any row: your pick is
-remembered, not silently rewritten.
+```json
+{"microphone": ["AppleUSBAudioEngine:Blue:Yeti:123:1",
+                "AppleUSBAudioEngine:Jabra:Evolve:456:1"]}
+```
+
+Ara records from the first listed device that is connected. Plugging in a
+higher-priority device switches to it from the next utterance; unplugging it
+falls to the next connected one. Picking a device in the menu moves it to the
+front of the list (or inserts it there), and **System default** clears the
+list. The menu always writes a JSON array and touches only that key. There is
+no list editor: to reorder or remove an entry, edit `config.json`. An older Ara
+reads an array as a malformed value, warns once and uses the system default.
+Ara never writes the *system's* default input; routing is applied to its own
+audio engine only.
+
+If no listed mic is connected, Ara falls back — to the system default input, or
+to the first available input when the default is not usable — until one
+returns. The submenu's state line reads `no preferred mic connected — using
+<device>`. The checkmark sits on the device actually recording when it came
+from the list, on **System default** when the list is empty, and on nothing
+when no listed device is connected: your list is remembered, not silently
+rewritten. Core Audio's private per-process aggregate device (its UID starts
+with `CADefaultDeviceAggregate`) is hidden from the menu and never used;
+aggregates you create in Audio MIDI Setup still appear.
 
 A mic that dies mid-dictation does not lose the utterance: recording rebuilds
 onto whatever input remains and continues into the same buffer. When nothing
