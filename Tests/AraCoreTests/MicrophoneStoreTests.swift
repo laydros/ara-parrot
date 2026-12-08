@@ -463,12 +463,17 @@ struct MicrophoneStoreTests {
         }
     }
 
+    /// How long the race test waits for a thread before calling it hung, so a
+    /// deadlock fails the test instead of stalling the suite. Far above any
+    /// real wait in it.
+    private static let hangLimit: DispatchTimeInterval = .seconds(5)
+
     /// A pick samples the hardware while the mic is still plugged in, then
     /// stalls; the unplug event arrives meanwhile. Whatever the timing, the
     /// store must end on the newer sample, or the next utterance targets a
     /// device that is gone.
     @Test("a pick's older hardware sample never overwrites a newer unplug")
-    func pickSampleNeverOverwritesNewerUnplug() {
+    func pickSampleNeverOverwritesNewerUnplug() throws {
         let hw = GatedHardware()
         hw.devices = [Self.builtIn, Self.yeti]
         let store = MicrophoneStore(
@@ -487,7 +492,7 @@ struct MicrophoneStoreTests {
             store.pick("uid-yeti")
             pickDone.signal()
         }
-        hw.entered.wait()
+        try #require(hw.entered.wait(timeout: .now() + Self.hangLimit) == .success)
 
         hw.devices = [Self.builtIn]
         let unplugDone = DispatchSemaphore(value: 0)
@@ -501,8 +506,10 @@ struct MicrophoneStoreTests {
         let unplugFinishedFirst =
             unplugDone.wait(timeout: .now() + .milliseconds(300)) == .success
         hw.release.signal()
-        pickDone.wait()
-        if !unplugFinishedFirst { unplugDone.wait() }
+        try #require(pickDone.wait(timeout: .now() + Self.hangLimit) == .success)
+        if !unplugFinishedFirst {
+            try #require(unplugDone.wait(timeout: .now() + Self.hangLimit) == .success)
+        }
 
         #expect(store.devices == [Self.builtIn])
         #expect(store.effective == .fallback(Self.builtIn))

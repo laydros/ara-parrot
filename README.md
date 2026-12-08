@@ -360,9 +360,10 @@ default input, live, unless you list preferred mics in `config.json` or pick one
 in the **Microphone** menu. Ara uses the first listed mic that is connected, so
 a USB mic at home and a headset at work both work with no switching. When the
 preferred mic unplugs it falls to the next one, then to the system default, and
-it returns by itself on replug. A mic that dies mid-dictation does not cost you the utterance: recording continues on
-the fallback, and when there is nothing left the pill says `no microphone` and
-everything captured so far is kept. See [Microphone](#microphone).
+it returns by itself on replug. A mic that dies mid-dictation does not cost you
+the utterance: recording continues on the fallback, and when there is nothing
+left the pill says `no microphone` and everything captured so far is kept. See
+[Microphone](#microphone).
 
 **Paste vs typing delivery.** Typing synthesizes keystrokes and leaves your
 pasteboard alone; terminals and Electron apps silently drop synthesized
@@ -401,11 +402,11 @@ effect:
 | **Ara for iPhone and iPad…** | opens the [iOS app on the App Store](https://apps.apple.com/us/app/voice-to-text-keyboard-ara/id6801895141) | immediately |
 | **Quit Ara** | quits (⌘Q) | immediately |
 
-Every submenu whose pick is not immediate states its timing in a caption
-underneath, so the menu never claims a restart-bound pick changed the running
-session. Microphone and Mode need no caption: a Microphone pick applies from the
-next utterance and Mode applies at once. Language has one anyway, because a
-caption that said "on restart" alongside the Model and Engine ones would be a lie in the other direction.
+A submenu whose pick waits for a restart (Cleanup, Model, Engine) says so in a
+caption underneath, so the menu never claims a restart-bound pick changed the
+running session. Microphone needs no caption: a pick applies from the next
+utterance. Mode and Language have one anyway, "applies to the next utterance",
+so they are not mistaken for the restart-bound submenus.
 
 A pick that could not be saved — an unwritable config file, or one whose top
 level is not a JSON object — keeps the old checkmark and warns on stderr. The
@@ -573,22 +574,22 @@ again if the active input fails). A menu pick applies to the list currently in
 `config.json`, not the one Ara started with, so hand edits are kept and take
 effect with that pick; otherwise hand edits take effect at the next start. An
 older Ara reads an array as a malformed value, warns once and uses the system
-default.
-Ara never writes the *system's* default input; routing is applied to its own
-audio engine only.
+default. Ara never writes the *system's* default input; routing is applied to
+its own audio engine only.
 
 If no listed mic is connected, Ara falls back — to the system default input, or
 to the first available input when the default is not usable — until one
 returns. The submenu's state line reads `no preferred mic connected — using
 <device>` when the list is non-empty, no listed mic is connected and some other
-input is available; with no input at all it reads `no microphone connected`. The checkmark sits on the device actually recording when it came
-from the list, on **System default** when the list is empty, and on nothing
-when no listed device is connected: your list is remembered, not silently
-rewritten. An empty list always checks **System default**. Core Audio's private
-per-process aggregate device (its UID starts with `CADefaultDeviceAggregate`) is
-hidden from the menu and never used; a saved one (an older Ara's menu could save
-it) is ignored at startup and dropped from the file on the next menu save.
-Aggregates you create in Audio MIDI Setup still appear.
+input is available; with no input at all it reads `no microphone connected`.
+The checkmark sits on the device actually recording when it came from the list,
+on **System default** when the list is empty, and on nothing when no listed
+device is connected: your list is remembered, not silently rewritten. An empty
+list always checks **System default**. Core Audio's private per-process
+aggregate device (its UID starts with `CADefaultDeviceAggregate`) is hidden from
+the menu and never used; a saved one (an older Ara's menu could save it) is
+ignored at startup and dropped from the file on the next menu save. Aggregates
+you create in Audio MIDI Setup still appear.
 
 A mic that dies mid-dictation does not lose the utterance: recording rebuilds
 onto whatever input remains and continues into the same buffer. When nothing
